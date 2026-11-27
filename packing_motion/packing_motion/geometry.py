@@ -248,16 +248,25 @@ def tcp_rotation(item, cfg):
 
 
 def place_targets(item, cfg):
-    """(above, place) TCP 목표. place 높이 = 상품 윗면 - grip_from_top + drop_gap, above = place + approach.
-    position은 base 좌표 m, 자세는 tcp_rotation."""
+    """(above, place) TCP 목표. position은 base 좌표 m, 자세는 tcp_rotation.
+    place 높이 = 상품 윗면 - grip_from_top + drop_gap, above = place + approach_height (approach_height 참고)."""
     grip = cfg["grip"]
     x, y, z = item.position_mm
     top = z + rotated_dims(item)[2] / 2
     place_z = top - grip["grip_from_top_mm"] + grip["drop_gap_mm"]
     quat = matrix_to_quat(tcp_rotation(item, cfg))
     place = bag_to_base_mm([x, y, place_z], cfg) / 1000.0
-    above = bag_to_base_mm([x, y, place_z + grip["approach_mm"]], cfg) / 1000.0
+    above = bag_to_base_mm([x, y, place_z + approach_height(item, cfg)], cfg) / 1000.0
     return Target(tuple(float(v) for v in above), quat), Target(tuple(float(v) for v in place), quat)
+
+
+def approach_height(item, cfg):
+    """place → above 높이 (mm) = max(approach_mm, 잡은 상품 바닥이 봉투 벽 윗면보다 above_wall_clearance_mm 위에 오는 높이).
+    above가 벽 안쪽이면 자유 이동(move_free)이 벽 사이로 들어가야 하므로, 봉투 안은 항상 직선 이동으로만 들어갑니다."""
+    grip, bag = cfg["grip"], cfg["bag"]
+    bottom_at_place = item.position_mm[2] - rotated_dims(item)[2] / 2 + grip["drop_gap_mm"]
+    clear_wall = bag["inner_mm"][2] + grip["above_wall_clearance_mm"] - bottom_at_place
+    return max(grip["approach_mm"], clear_wall)
 
 
 def tcp_offset_matrix(cfg):
@@ -319,6 +328,21 @@ def from_posx(posx):
     return tuple(float(v) / 1000.0 for v in posx[:3]), matrix_to_quat(zyz_to_matrix(posx[3:6]))
 
 
+def gripper_footprint_at_place(item, cfg):
+    """place 순간 그리퍼 몸통 상자(gripper_box_mm, link_6 기준 gripper_offset_mm)의 봉투 좌표 범위 (mm).
+    (low[x, y, z], high[x, y, z])."""
+    grip = cfg["grip"]
+    _, place = place_targets(item, cfg)
+    ee = pose_matrix(*ee_pose_for_tcp(place.position, place.quat_xyzw, cfg))
+    half = np.asarray(grip["gripper_box_mm"], float) / 2000.0
+    center = np.asarray(grip["gripper_offset_mm"], float) / 1000.0
+    corners = np.array([center + half * [sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+    base_mm = (ee[:3, :3] @ corners.T).T * 1000.0 + ee[:3, 3] * 1000.0
+    bag = cfg["bag"]
+    bag_mm = (rot_z(bag["yaw_deg"]).T @ (base_mm - np.asarray(bag["origin_base_mm"], float)).T).T
+    return bag_mm.min(0), bag_mm.max(0)
+
+
 # ---------------------------------------------------------------- 검사
 
 def validate_plan(plan, cfg):
@@ -371,6 +395,16 @@ def validate_plan(plan, cfg):
             if low < lo_lim - tol or high > hi_lim + tol:
                 errors.append(f"{name}: {axis} {low:.0f}~{high:.0f} mm is outside allowed_region "
                               f"{lo_lim:.0f}~{hi_lim:.0f}")
+        low, high = gripper_footprint_at_place(it, cfg)
+        bag = cfg["bag"]
+        c = bag["wall_clearance_mm"]
+        if low[2] < bag["inner_mm"][2]:  # 그리퍼 몸통이 벽 윗면보다 내려감 → 안쪽 벽 안에 들어가야 함
+            for k, axis in enumerate("xy"):
+                inner = (-c, bag["inner_mm"][k] - c)
+                if low[k] < inner[0] or high[k] > inner[1]:
+                    errors.append(f"{name}: gripper body {axis} {low[k]:.0f}~{high[k]:.0f} mm hits the bag wall "
+                                  f"(inner {inner[0]:.0f}~{inner[1]:.0f}) at place; move the item "
+                                  f"{max(inner[0] - low[k], high[k] - inner[1]):.0f} mm inward")
         if dims[2] <= grip_from_top:
             errors.append(f"{name}: height {dims[2]:.0f} mm is not more than grip_from_top {grip_from_top:.0f} mm")
     return errors

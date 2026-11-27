@@ -140,7 +140,7 @@
       "sequence": 1,
       "item_id": "coca_cola#1",
       "position_mm": {
-        "x": 45,
+        "x": 70,
         "y": 45,
         "z": 61
       },
@@ -148,13 +148,13 @@
       "yaw_deg": 0,
       "layer": 1,
       "supported_by": [],
-      "reason": "무거운 캔을 먼저 앞쪽 왼편 바닥에"
+      "reason": "무거운 캔을 먼저 왼쪽 앞 바닥에 (그리퍼 몸통 ±60 mm가 벽에 닿지 않게)"
     },
     {
       "sequence": 2,
       "item_id": "spam#1",
       "position_mm": {
-        "x": 150,
+        "x": 175,
         "y": 65,
         "z": 28
       },
@@ -168,7 +168,7 @@
       "sequence": 3,
       "item_id": "tuna_can#1",
       "position_mm": {
-        "x": 150,
+        "x": 175,
         "y": 65,
         "z": 75
       },

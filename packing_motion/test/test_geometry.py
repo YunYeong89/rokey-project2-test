@@ -20,7 +20,7 @@ def cfg():
         c = yaml.safe_load(f)
     c["bag"]["origin_base_mm"] = [400.0, -150.0, 20.0]
     c["bag"]["yaw_deg"] = 0.0
-    c["grip"].update(grip_from_top_mm=30.0, drop_gap_mm=10.0, approach_mm=100.0,
+    c["grip"].update(grip_from_top_mm=30.0, drop_gap_mm=10.0, approach_mm=100.0, above_wall_clearance_mm=20.0,
                      tcp_down_rpy_deg=[180.0, 0.0, 0.0], tcp_offset_mm=[0.0, 0.0, 180.0])
     return c
 
@@ -56,10 +56,11 @@ def test_rotated_dims_default_flat_bag_is_not_swapped_again():
 
 def test_place_targets_floor_item(cfg):
     # 콜라 66x66x122, 중심 z = 61 → 윗면 122. place = 122 - 30 + 10 = 102, 봉투 바닥 base z = 20 → 122 mm.
-    coke = item(dims=(66, 66, 122), position=(45, 45, 61))
+    coke = item(dims=(66, 66, 122), position=(70, 45, 61))
     above, place = g.place_targets(coke, cfg)
-    assert place.position == pytest.approx((0.445, -0.105, 0.122))
-    assert above.position == pytest.approx((0.445, -0.105, 0.222))
+    assert place.position == pytest.approx((0.470, -0.105, 0.122))
+    # above: 잡은 콜라 바닥(place에서 봉투 z 10)이 벽 윗면 250 + 20 위로 → place + 260 (approach 100보다 큼)
+    assert above.position == pytest.approx((0.470, -0.105, 0.122 + 0.260))
 
 
 def test_place_targets_second_layer_item(cfg):
@@ -67,7 +68,8 @@ def test_place_targets_second_layer_item(cfg):
     tuna = item(dims=(85, 85, 40), position=(150, 65, 75), layer=2, supported_by=["spam"])
     above, place = g.place_targets(tuna, cfg)
     assert place.position == pytest.approx((0.55, -0.085, 0.095))
-    assert above.position[2] == pytest.approx(0.195)
+    # 참치캔 바닥 at place = 55 + 10 = 65 → 벽 윗면 270까지 205
+    assert above.position[2] == pytest.approx(0.095 + 0.205)
     # 놓는 순간 상품 바닥 = TCP + grip_from_top - 높이 = 지지면(55) + drop_gap(10)
     bottom_bag = (place.position[2] * 1000 - 20) + 30 - 40
     assert bottom_bag == pytest.approx(55 + 10)
@@ -80,6 +82,12 @@ def test_place_orientation_points_down_and_follows_yaw(cfg):
     assert r[:, 0] == pytest.approx([0, 1, 0], abs=1e-9)       # Rz(90)·Rx(180): 툴 x가 base x → y로 돎
     _, place0 = g.place_targets(item(yaw=0), cfg)
     assert g.quat_to_matrix(place0.quat_xyzw)[:, 0] == pytest.approx([1, 0, 0], abs=1e-9)
+
+
+def test_approach_mm_wins_for_low_bag(cfg):
+    cfg["bag"]["inner_mm"] = [320.0, 260.0, 60.0]   # 낮은 용기: 바닥 상품 바닥 10 → 60 + 20 - 10 = 70 < 100
+    above, place = g.place_targets(item(dims=(66, 66, 122), position=(70, 45, 61)), cfg)
+    assert above.position[2] - place.position[2] == pytest.approx(0.100)
 
 
 # ---------------------------------------------------------------- bag_yaw
@@ -164,7 +172,21 @@ def test_rejects_sequence_gap(cfg, plan_dict):
 def test_rejects_item_outside_region(cfg, plan_dict):
     plan_dict["steps"][0]["position_mm"]["x"] = 20     # 콜라 폭 66 → x -13 ~ 53
     errors = g.validate_plan(plan_dict, cfg)
-    assert len(errors) == 1 and "coca_cola#1: x" in errors[0] and "outside allowed_region" in errors[0]
+    assert any("coca_cola#1: x -13~53 mm is outside allowed_region" in e for e in errors)
+
+
+def test_rejects_gripper_body_hitting_wall(cfg, plan_dict):
+    # 그리퍼 몸통 120 mm(±60) → 콜라 중심 x 45면 몸통 -15 ~ 105, 안쪽 벽은 -10
+    plan_dict["steps"][0]["position_mm"]["x"] = 45
+    errors = g.validate_plan(plan_dict, cfg)
+    assert errors == ["#1 coca_cola#1: gripper body x -15~105 mm hits the bag wall (inner -10~310) at place; "
+                      "move the item 5 mm inward"]
+
+
+def test_gripper_footprint_follows_yaw(cfg):
+    low, high = g.gripper_footprint_at_place(item(dims=(66, 66, 122), position=(150, 120, 61), yaw=90), cfg)
+    assert (high - low)[:2] == pytest.approx([70, 120])   # yaw 90이면 120 mm 폭이 봉투 y로
+    assert low[2] == pytest.approx(122 - 30 + 10 + 50)      # place TCP + (180 - 130)
 
 
 def test_rejects_item_above_fill_height(cfg, plan_dict):
