@@ -237,6 +237,10 @@ class PackingExecutor(Node):
         TODO: 실제 상품 위치는 /get_grasp_positions(vision_project/detection.py)로 바꿔야 합니다.
         지금은 선반 배치(shelf.shelf_layout)대로 놓여 있다고 가정합니다."""
         above, pick = shelf_geometry.pick_motion_targets(item, self.cfg, self.layout[item.item_id], self.tallest)
+        pregrasp = g.release_width(item, self.cfg)  # 집기 전 벌림 = 놓을 때와 같은 폭 (상품 폭 + release_margin_mm)
+        if self.gripper_width < pregrasp - 0.5:  # 앞 상품을 놓은 폭이 이 상품보다 좁으면 먼저 벌림
+            self.step(record, item, "open_for_pick", lambda: self.open_gripper(pregrasp))
+            self.step(record, item, "gripper_open", lambda: self.set_gripper_shape(self.gripper_width_after(pregrasp)))
         self.step(record, item, "move_pick_above", lambda: self.backend.move_free(above.position, above.quat_xyzw))
         self.lowered_at_shelf = above
         self.step(record, item, "move_pick", lambda: self.backend.move_linear(pick.position, pick.quat_xyzw))

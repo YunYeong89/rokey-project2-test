@@ -111,24 +111,38 @@ def item_marker(item, cfg, stamp, location, shelf_center_mm=None, failed=False, 
     return m
 
 
+LABEL_HEIGHT = 0.025      # m, 글자 높이
+LABEL_GAP = 0.02          # m, 상품 윗면(잡은 상품은 바닥)과 라벨 사이
+
+
 def label_marker(item, cfg, stamp, location, shelf_center_mm=None):
-    """상품 번호·이름. 상품이 있는 곳(선반 / 그리퍼 / 봉투) 위에 붙습니다."""
+    """상품 번호·이름. 상품이 있는 곳(선반 / 그리퍼 / 봉투)을 따라갑니다.
+    선반·봉투에서는 상품 윗면 위, 잡은 상품은 윗면이 그리퍼 손가락 안에 들어가 가려지므로 바닥 아래에 붙입니다."""
     size, center, _ = g.placed_item_box(item, cfg)
-    if location == "shelf":
-        center = tuple(v / 1000.0 for v in shelf_center_mm)
-    above_item = (center[0], center[1], center[2] + size[2] / 2 + 0.02)
-    if location == "held":  # 잡은 상품은 라벨도 그리퍼(link_6)를 따라감
+    if location == "held":
         label = _marker(cfg["robot"]["ee_link"], "labels", item.sequence, Marker.TEXT_VIEW_FACING, stamp)
         label.frame_locked = True
-        _, bag_center, _ = g.placed_item_box(item, cfg)
-        above_bag = (bag_center[0], bag_center[1], bag_center[2] + size[2] / 2 + 0.02)
-        label.pose = pose_msg(g.held_pose(item, cfg, above_bag, (0, 0, 0, 1))[0], (0, 0, 0, 1))
+        below = (center[0], center[1], center[2] - size[2] / 2 - LABEL_GAP)   # 놓을 자리 기준 → link_6 기준
+        label.pose = pose_msg(g.held_pose(item, cfg, below, (0, 0, 0, 1))[0], (0, 0, 0, 1))
     else:
+        if location == "shelf":
+            center = tuple(v / 1000.0 for v in shelf_center_mm)
         label = _marker(cfg["robot"]["base_frame"], "labels", item.sequence, Marker.TEXT_VIEW_FACING, stamp)
-        label.pose = pose_msg(above_item, (0, 0, 0, 1))
-    label.scale.z = 0.02
+        label.pose = pose_msg((center[0], center[1], center[2] + size[2] / 2 + LABEL_GAP), (0, 0, 0, 1))
+    label.scale.z = LABEL_HEIGHT
     label.color = _color((1.0, 1.0, 1.0, 1.0))
     label.text = f"{item.sequence} {item.item_id}"
+    return label
+
+
+def target_label_marker(item, cfg, stamp):
+    """놓을 자리 미리보기의 번호 (작게, 회색)."""
+    size, center, _ = g.placed_item_box(item, cfg)
+    label = _marker(cfg["robot"]["base_frame"], "target_labels", item.sequence, Marker.TEXT_VIEW_FACING, stamp)
+    label.pose = pose_msg((center[0], center[1], center[2] + size[2] / 2 + LABEL_GAP / 2), (0, 0, 0, 1))
+    label.scale.z = LABEL_HEIGHT * 0.6
+    label.color = _color((0.75, 0.75, 0.75, 0.8))
+    label.text = str(item.sequence)
     return label
 
 
@@ -171,6 +185,7 @@ def build_markers(items, cfg, stamp, states=None, gripper_width=None, shelf_layo
             arr.markers.append(item_marker(it, cfg, stamp, location, center, failed=it.item_id in failed))
         if location != "placed":
             arr.markers.append(item_marker(it, cfg, stamp, "planned", ghost=True))
+            arr.markers.append(target_label_marker(it, cfg, stamp))
         arr.markers.append(label_marker(it, cfg, stamp, location if location != "planned" else "placed", center))
 
         above, place = g.place_targets(it, cfg)

@@ -33,8 +33,10 @@ grip:
   # [180, 0, 0] = 툴 z축이 base -z. 손가락이 봉투 x축(grip_axis)으로 벌어지도록 yaw를 조정하세요.
   tcp_down_rpy_deg: [180.0, 0.0, 0.0]
   # 손가락이 상품의 어느 수평 방향을 잡는지. width = 상품 width 방향 (자세 = Rz(bag_yaw + yaw_deg)·tcp_down),
-  # narrower = width·depth 중 좁은 쪽 (필요하면 툴을 90° 더 돌림). LLM 프롬프트의 grip_axis(봉투 x 고정)와는 다를 수 있음.
-  grip_across: narrower
+  # narrower = width·depth 중 좁은 쪽 (필요하면 툴을 90° 더 돌림),
+  # auto = narrower부터 시도해 RG2로 잡을 수 있고 놓을 때 봉투 벽에 닿지 않는 방향 (좁은 봉투용).
+  # LLM 프롬프트의 grip_axis(봉투 x 고정)와는 다를 수 있음.
+  grip_across: auto
   # [실측] ee_link(link_6) → 손가락 끝(TCP), link_6 좌표. 컨트롤러 TCP(DRL)와 같아야 하고, gripper_model의 장착
   # 위치에서 tcp_reference_width_mm일 때 RG2 메시 손가락 끝과 일치해야 합니다 (어긋나면 시작할 때 오류).
   # 223.5 = RG2를 플랜지에 바로 붙였을 때(장착 오프셋 0) 60 mm 벌림에서의 손가락 끝.
@@ -48,7 +50,8 @@ gripper_model:
   mount_tolerance_mm: 0.5
   tcp_reference_width_mm: 60.0  # [실측] tcp_offset_mm을 잰(컨트롤러 TCP를 정한) 벌림 폭
   open_width_mm: 104.0          # 집기 전·놓은 뒤 화면/충돌 모양 (메시 기준 최대 벌림 104 mm, RG2 사양 110 mm)
-  release_margin_mm: null       # null = 놓을 때 RG.open_gripper(최대). 숫자 = 상품 폭 + 이 값까지만 벌림 (RG.move_gripper)
+  release_margin_mm: 20.0       # 놓을 때 상품 폭 + 이 값까지만 벌림 (RG.move_gripper). null = RG.open_gripper(최대 104 mm)
+                                # 100 mm 폭 봉투에서는 끝까지 벌리면 손가락(약 152 mm)이 벽에 닿음
   grip_squeeze_mm: 0.0          # 잡을 때 명령 폭 = 상품 폭 - 이 값 (화면의 닫힌 모양도 같은 값)
   deformable_squeeze_mm: 15.0   # [실측] deformable 상품(봉지)이 RG2 최대 벌림보다 넓을 때 이만큼까지 눌러 잡는다고 가정
   deformable_collision_clearance_mm: 6.0  # 눌러 잡은 봉지의 충돌 상자 폭 = 열린 손가락 간격 - 이 값 (화면 모양은 그대로). 2 mm면 실행 오차로 손가락이 닿음

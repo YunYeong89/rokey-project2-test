@@ -173,12 +173,51 @@ def horizontal_dims(item):
 
 
 def grip_yaw_deg(item, cfg):
-    """툴을 상품 yaw보다 더 돌리는 각도: grip.grip_across가 narrower이고 depth가 width보다 좁으면 90
-    (손가락이 상품의 좁은 수평 방향을 잡음), 아니면 0 (손가락이 상품 width 방향)."""
-    if cfg["grip"].get("grip_across", "width") != "narrower" or item.dims_mm is None:
+    """툴을 상품 yaw보다 더 돌리는 각도 (0 또는 90), grip.grip_across에 따라:
+    - width: 0 (손가락이 상품 width 방향, 설계 초안)
+    - narrower: depth가 width보다 좁으면 90 (좁은 수평 방향을 잡음)
+    - auto: narrower 쪽부터 시도해, RG2로 잡을 수 있고 놓을 때 그리퍼가 봉투 벽에 닿지 않는 첫 방향.
+      둘 다 안 되면 narrower 쪽 (validate_plan이 이유를 보고)."""
+    forced = getattr(item, "_forced_grip_yaw", None)
+    if forced is not None:
+        return forced
+    mode = cfg["grip"].get("grip_across", "width")
+    if mode == "width" or item.dims_mm is None:
         return 0.0
     w, d = horizontal_dims(item)
-    return 90.0 if d < w else 0.0
+    narrower = 90.0 if d < w else 0.0
+    if mode != "auto":
+        return narrower
+    for candidate in (narrower, 90.0 - narrower):
+        item._forced_grip_yaw = candidate
+        try:
+            if not grip_problems(item, cfg):
+                return candidate
+        finally:
+            item._forced_grip_yaw = None
+    return narrower
+
+
+def grip_problems(item, cfg):
+    """이 상품을 지금 잡는 방향으로 잡고 놓을 때의 문제 (RG2 폭, 그리퍼-봉투 벽). 빈 목록이면 문제 없음."""
+    problems = []
+    width, max_width = grip_width(item, cfg), gripper_model(cfg).max_width
+    if width - squeeze(item, cfg) > max_width:
+        hint = f", even squeezed by {squeeze(item, cfg):.0f} mm" if item.deformable else ""
+        problems.append(f"{width:.0f} mm across the fingers is wider than the RG2 opening {max_width:.0f} mm{hint} "
+                        "(rotate with yaw_deg or choose another item)")
+        return problems
+    low, high = gripper_footprint_at_place(item, cfg)
+    bag = cfg["bag"]
+    c = bag["wall_clearance_mm"]
+    if low[2] < bag["inner_mm"][2]:  # 그리퍼가 벽 윗면보다 내려감 → 안쪽 벽 안에 들어가야 함
+        for k, axis in enumerate("xy"):
+            inner = (-c, bag["inner_mm"][k] - c)
+            if low[k] < inner[0] or high[k] > inner[1]:
+                problems.append(f"gripper {axis} {low[k]:.0f}~{high[k]:.0f} mm hits the bag wall "
+                                f"(inner {inner[0]:.0f}~{inner[1]:.0f}) at place; move the item "
+                                f"{max(inner[0] - low[k], high[k] - inner[1]):.0f} mm inward")
+    return problems
 
 
 def tcp_rotation(item, cfg):
@@ -338,6 +377,31 @@ def from_posx(posx):
     return tuple(float(v) / 1000.0 for v in posx[:3]), matrix_to_quat(zyz_to_matrix(posx[3:6]))
 
 
+def gripper_points_at_place(item, cfg):
+    """place 순간 RG2 충돌 메시 꼭짓점 (봉투 좌표 mm, (N, 3)), 잡은 폭과 놓은 뒤 폭 둘 다."""
+    _, place = place_targets(item, cfg)
+    model = gripper_model(cfg)
+    ee = ee_for_fingertip(place, closed_width(item, cfg), cfg)
+    vertices = np.vstack([model.collision_vertices(w) for w in (closed_width(item, cfg), release_width(item, cfg))])
+    base_mm = (vertices @ ee[:3, :3].T + ee[:3, 3]) * 1000.0
+    bag = cfg["bag"]
+    return (rot_z(bag["yaw_deg"]).T @ (base_mm - np.asarray(bag["origin_base_mm"], float)).T).T
+
+
+def gripper_hits_items(item, earlier, cfg, margin_mm=1.0):
+    """place 순간 그리퍼가 먼저 놓은 상품(외접 상자)에 닿으면 그 item_id 목록."""
+    points = gripper_points_at_place(item, cfg)
+    hits = []
+    for other in earlier:
+        if other.dims_mm is None:
+            continue
+        half = np.asarray(rotated_dims(other), float) / 2 - margin_mm
+        inside = np.all(np.abs(points - np.asarray(other.position_mm, float)) < half, axis=1)
+        if inside.any():
+            hits.append(other.item_id)
+    return hits
+
+
 def gripper_footprint_at_place(item, cfg, width_mm=None):
     """place 순간 RG2 충돌 메시 전체의 봉투 좌표 범위 (mm): (low[x, y, z], high[x, y, z]).
     width_mm을 주지 않으면 잡은 폭(closed)과 놓은 뒤 폭(release) 둘 다 포함합니다 (놓을 때 봉투 안에서 벌어짐)."""
@@ -404,22 +468,13 @@ def validate_plan(plan, cfg):
             if low < lo_lim - tol or high > hi_lim + tol:
                 errors.append(f"{name}: {axis} {low:.0f}~{high:.0f} mm is outside allowed_region "
                               f"{lo_lim:.0f}~{hi_lim:.0f}")
-        width, max_width = grip_width(it, cfg), gripper_model(cfg).max_width
-        if width - squeeze(it, cfg) > max_width:
-            hint = (f", even squeezed by {squeeze(it, cfg):.0f} mm" if it.deformable else "")
-            errors.append(f"{name}: {width:.0f} mm across the fingers is wider than the RG2 opening "
-                          f"{max_width:.0f} mm{hint} (rotate with yaw_deg or choose another item)")
-            continue
-        low, high = gripper_footprint_at_place(it, cfg)
-        bag = cfg["bag"]
-        c = bag["wall_clearance_mm"]
-        if low[2] < bag["inner_mm"][2]:  # 그리퍼 몸통이 벽 윗면보다 내려감 → 안쪽 벽 안에 들어가야 함
-            for k, axis in enumerate("xy"):
-                inner = (-c, bag["inner_mm"][k] - c)
-                if low[k] < inner[0] or high[k] > inner[1]:
-                    errors.append(f"{name}: gripper {axis} {low[k]:.0f}~{high[k]:.0f} mm hits the bag wall "
-                                  f"(inner {inner[0]:.0f}~{inner[1]:.0f}) at place; move the item "
-                                  f"{max(inner[0] - low[k], high[k] - inner[1]):.0f} mm inward")
+        problems = grip_problems(it, cfg)
+        errors += [f"{name}: {p}" for p in problems]
+        if not problems:
+            earlier = [o for o in plan.items if o.sequence < it.sequence]
+            for other in gripper_hits_items(it, earlier, cfg):
+                errors.append(f"{name}: gripper hits {other} (placed earlier) while placing; "
+                              "place the taller item later or leave more room along the fingers")
         if dims[2] <= grip_from_top:
             errors.append(f"{name}: height {dims[2]:.0f} mm is not more than grip_from_top {grip_from_top:.0f} mm")
     return errors
