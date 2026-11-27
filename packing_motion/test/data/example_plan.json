@@ -1,0 +1,201 @@
+{
+  "status": "planned",
+  "reason": "",
+  "item_properties": [
+    {
+      "item_id": "coca_cola#1",
+      "dimensions_mm": {
+        "width": 66,
+        "depth": 66,
+        "height": 122
+      },
+      "shape": "cylinder",
+      "default_orientation": "upright",
+      "allowed_orientations": [
+        "upright"
+      ],
+      "weight_g": 370,
+      "rigid": true,
+      "fragile": false,
+      "deformable": false,
+      "upright_required": true,
+      "stackable_on_top": true,
+      "max_top_load_g": 200,
+      "attribute_sources": {
+        "dimensions_mm": "given",
+        "shape": "given",
+        "default_orientation": "given",
+        "allowed_orientations": "given",
+        "weight_g": "given",
+        "rigid": "given",
+        "fragile": "given",
+        "deformable": "given",
+        "upright_required": "given",
+        "stackable_on_top": "given",
+        "max_top_load_g": "given"
+      }
+    },
+    {
+      "item_id": "spam#1",
+      "dimensions_mm": {
+        "width": 100,
+        "depth": 60,
+        "height": 55
+      },
+      "shape": "box",
+      "default_orientation": "upright",
+      "allowed_orientations": [
+        "upright"
+      ],
+      "weight_g": 230,
+      "rigid": true,
+      "fragile": false,
+      "deformable": false,
+      "upright_required": true,
+      "stackable_on_top": true,
+      "max_top_load_g": 300,
+      "attribute_sources": {
+        "dimensions_mm": "given",
+        "shape": "given",
+        "default_orientation": "given",
+        "allowed_orientations": "given",
+        "weight_g": "given",
+        "rigid": "given",
+        "fragile": "given",
+        "deformable": "given",
+        "upright_required": "given",
+        "stackable_on_top": "given",
+        "max_top_load_g": "given"
+      }
+    },
+    {
+      "item_id": "tuna_can#1",
+      "dimensions_mm": {
+        "width": 85,
+        "depth": 85,
+        "height": 40
+      },
+      "shape": "cylinder",
+      "default_orientation": "upright",
+      "allowed_orientations": [
+        "upright"
+      ],
+      "weight_g": 165,
+      "rigid": true,
+      "fragile": false,
+      "deformable": false,
+      "upright_required": true,
+      "stackable_on_top": true,
+      "max_top_load_g": 300,
+      "attribute_sources": {
+        "dimensions_mm": "given",
+        "shape": "given",
+        "default_orientation": "given",
+        "allowed_orientations": "given",
+        "weight_g": "given",
+        "rigid": "given",
+        "fragile": "given",
+        "deformable": "given",
+        "upright_required": "given",
+        "stackable_on_top": "given",
+        "max_top_load_g": "given"
+      }
+    },
+    {
+      "item_id": "jjolbyeong#1",
+      "dimensions_mm": {
+        "width": 150,
+        "depth": 115,
+        "height": 55
+      },
+      "shape": "bag",
+      "default_orientation": "flat",
+      "allowed_orientations": [
+        "flat"
+      ],
+      "weight_g": 87,
+      "rigid": false,
+      "fragile": true,
+      "deformable": true,
+      "upright_required": false,
+      "stackable_on_top": false,
+      "max_top_load_g": null,
+      "attribute_sources": {
+        "dimensions_mm": "given",
+        "shape": "given",
+        "default_orientation": "given",
+        "allowed_orientations": "given",
+        "weight_g": "given",
+        "rigid": "given",
+        "fragile": "given",
+        "deformable": "given",
+        "upright_required": "given",
+        "stackable_on_top": "given",
+        "max_top_load_g": "given"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "sequence": 1,
+      "item_id": "coca_cola#1",
+      "position_mm": {
+        "x": 45,
+        "y": 45,
+        "z": 61
+      },
+      "orientation": "upright",
+      "yaw_deg": 0,
+      "layer": 1,
+      "supported_by": [],
+      "reason": "무거운 캔을 먼저 앞쪽 왼편 바닥에"
+    },
+    {
+      "sequence": 2,
+      "item_id": "spam#1",
+      "position_mm": {
+        "x": 150,
+        "y": 65,
+        "z": 28
+      },
+      "orientation": "upright",
+      "yaw_deg": 90,
+      "layer": 1,
+      "supported_by": [],
+      "reason": "단단한 상자를 바닥 중앙에 세로로(yaw 90)"
+    },
+    {
+      "sequence": 3,
+      "item_id": "tuna_can#1",
+      "position_mm": {
+        "x": 150,
+        "y": 65,
+        "z": 75
+      },
+      "orientation": "upright",
+      "yaw_deg": 0,
+      "layer": 2,
+      "supported_by": [
+        "spam#1"
+      ],
+      "reason": "스팸 윗면(55 mm) 위 2층"
+    },
+    {
+      "sequence": 4,
+      "item_id": "jjolbyeong#1",
+      "position_mm": {
+        "x": 215,
+        "y": 175,
+        "z": 28
+      },
+      "orientation": "flat",
+      "yaw_deg": 0,
+      "layer": 1,
+      "supported_by": [],
+      "reason": "취약한 봉지 과자를 마지막에 뒤쪽 가장자리"
+    }
+  ],
+  "assumptions": [
+    "packing_motion 시험용 예시 계획 (LLM 출력 아님). 치수는 packing_planning/data/product_properties.json 근사값."
+  ]
+}

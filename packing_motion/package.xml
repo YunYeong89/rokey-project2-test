@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>packing_motion</name>
+  <version>0.1.0</version>
+  <description>Execute LLM packing plans (JSON) with MoveIt 2 or DRL on a Doosan M0609 + OnRobot RG2.</description>
+  <maintainer email="noreply@example.com">rokey</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>rclpy</depend>
+  <depend>std_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>visualization_msgs</depend>
+  <depend>shape_msgs</depend>
+  <depend>moveit_msgs</depend>
+  <depend>tf2_ros</depend>
+  <depend>packing_motion_interfaces</depend>
+  <exec_depend>vision_project</exec_depend>     <!-- onrobot.RG (그리퍼 Modbus) -->
+  <exec_depend>dsr_msgs2</exec_depend>          <!-- DrlBackend, move_stop -->
+  <exec_depend>dsr_common2</exec_depend>        <!-- DR_init, DSR_ROBOT2 -->
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

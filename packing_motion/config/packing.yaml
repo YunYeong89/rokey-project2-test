@@ -1,0 +1,65 @@
+# packing_motion 설정. 코드에는 수치를 두지 않고 모두 여기서 읽습니다.
+# 길이는 mm, 각도는 deg (ROS 메시지로 보낼 때만 m·rad로 바꿉니다).
+# [실측] 표시는 아직 측정하지 않은 개발용 값입니다. 실물에서 돌리기 전에 반드시 측정해 바꾸세요.
+
+robot:
+  namespace: dsr01              # dsr_bringup2 ... name:=dsr01 (move_group, DRL 서비스 모두 이 네임스페이스)
+  model: m0609
+  planning_group: manipulator   # dsr_moveit_config_m0609/config/dsr.srdf.xacro
+  base_frame: base_link         # SRDF chain base_link
+  ee_link: link_6               # SRDF chain tip_link (플랜지). tool0는 축이 돌아가 있어 쓰지 않음
+
+bag:
+  origin_base_mm: [400.0, -150.0, 20.0]  # [실측] allowed_region (x_min, y_min, 바닥)의 base 좌표
+  yaw_deg: 0.0                  # 봉투 x축과 base x축 사이 각도 (base z축 기준, 반시계 +)
+  inner_mm: [320.0, 260.0, 250.0]  # 봉투 용기 안쪽 [x, y, z] (packing_planning/data/container_config.json)
+  wall_clearance_mm: 10.0       # 안쪽 벽 ~ allowed_region 사이 여유 (원점 = 안쪽 모서리 + 이 값만큼 x, y)
+  wall_thickness_mm: 5.0        # 벽·바닥 충돌 상자 두께
+  # 계획 좌표가 들어가야 하는 영역 (봉투 좌표, 원점 = allowed_region 모서리, LLM 입력의 allowed_region_mm와 같게)
+  allowed_region_mm:
+    x: [0.0, 300.0]
+    y: [0.0, 240.0]
+    z: [0.0, 200.0]
+  region_tolerance_mm: 1.0      # 영역 검사 허용 오차 (LLM 정수 반올림)
+
+grip:
+  grip_from_top_mm: 30.0        # 상품 윗면에서 몇 mm 아래를 잡는지 (집을 때와 같은 값)
+  drop_gap_mm: 10.0             # 놓는 순간 상품 바닥과 지지면 사이 여유
+  approach_mm: 100.0            # place 위 접근 높이 (above = place + approach)
+  # 그리퍼가 아래를 보는 기본 자세 (base 기준 고정축 roll-pitch-yaw).
+  # [180, 0, 0] = 툴 z축이 base -z. 손가락이 봉투 x축(grip_axis)으로 벌어지도록 yaw를 조정하세요.
+  tcp_down_rpy_deg: [180.0, 0.0, 0.0]
+  tcp_offset_mm: [0.0, 0.0, 180.0]  # [실측] ee_link(link_6) → 손가락 끝(TCP), link_6 좌표. DRL은 컨트롤러 TCP 설정과 같아야 함
+  gripper_box_mm: [120.0, 70.0, 130.0]  # [실측] 그리퍼 몸통 충돌 상자 (손가락 끝 50 mm는 비워 둠)
+  gripper_offset_mm: [0.0, 0.0, 65.0]   # 상자 중심의 link_6 좌표
+
+motion:
+  velocity_scale: 0.2           # MoveIt 속도 배율 (실물 첫 시험은 0.1)
+  acceleration_scale: 0.2
+  planning_time_s: 5.0
+  planning_attempts: 5
+  planner_id: ""                # 비우면 move_group 기본값 (OMPL)
+  position_tolerance_mm: 1.0    # move_free 목표 허용 오차
+  orientation_tolerance_deg: 1.0
+  cartesian_step_mm: 5.0        # Cartesian path 보간 간격
+  cartesian_min_fraction: 0.95  # 이보다 적게 계획되면 실패
+  action_timeout_s: 60.0        # 한 동작(계획 + 실행)을 기다리는 최대 시간
+
+drl:                            # backend: drl 일 때 movel 속도
+  velocity_mm_s: 50.0
+  acceleration_mm_s2: 50.0
+
+gripper:
+  name: rg2
+  ip: 192.168.1.1               # vision_project/pick.py와 같은 툴 체인저 주소
+  port: 502
+  mock: false                   # true면 Modbus 없이 대기만 (가상 로봇용)
+  mock_delay_s: 0.5
+  open_force: 400
+  timeout_s: 10.0
+  poll_s: 0.2
+
+backend: moveit                 # moveit 또는 drl
+dry_run: true                   # true면 로봇을 움직이지 않고 경로 계획·RViz 표시만
+markers_topic: /packing_markers
+status_topic: /packing_status

@@ -1,0 +1,6 @@
+# LLM 담기 계획(JSON 문자열)을 실행합니다. 형식은 packing_planning의 v1/v2 출력 (status, steps[...]).
+string plan_json
+---
+bool success
+string message        # 실패 이유 (검증 실패, 멈춘 단계)
+string results_json   # 상품별 결과 [{"sequence", "item_id", "ok", "steps": [{"step", "ok", "message"}]}]
