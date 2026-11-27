@@ -21,7 +21,7 @@ def cfg():
     c["bag"]["origin_base_mm"] = [400.0, -150.0, 20.0]
     c["bag"]["yaw_deg"] = 0.0
     c["grip"].update(grip_from_top_mm=30.0, drop_gap_mm=10.0, approach_mm=100.0, above_wall_clearance_mm=20.0,
-                     tcp_down_rpy_deg=[180.0, 0.0, 0.0], tcp_offset_mm=[0.0, 0.0, 180.0])
+                     tcp_down_rpy_deg=[180.0, 0.0, 0.0])
     return c
 
 
@@ -76,6 +76,7 @@ def test_place_targets_second_layer_item(cfg):
 
 
 def test_place_orientation_points_down_and_follows_yaw(cfg):
+    cfg["grip"]["grip_across"] = "width"   # 설계 초안 그대로: 자세 = Rz(bag_yaw + yaw_deg)·tcp_down
     _, place = g.place_targets(item(yaw=90), cfg)
     r = g.quat_to_matrix(place.quat_xyzw)
     assert r[:, 2] == pytest.approx([0, 0, -1], abs=1e-9)      # 툴 z축 아래
@@ -93,6 +94,7 @@ def test_approach_mm_wins_for_low_bag(cfg):
 # ---------------------------------------------------------------- bag_yaw
 
 def test_bag_yaw_90_rotates_bag_coordinates(cfg):
+    cfg["grip"]["grip_across"] = "width"
     cfg["bag"]["yaw_deg"] = 90.0
     it = item(dims=(66, 66, 122), position=(45, 30, 61))
     # 봉투 x → base y, 봉투 y → base -x
@@ -117,7 +119,8 @@ def test_bag_boxes_follow_yaw(cfg):
 def test_tcp_ee_round_trip(cfg):
     _, place = g.place_targets(item(yaw=90), cfg)
     ee = g.ee_pose_for_tcp(place.position, place.quat_xyzw, cfg)
-    assert ee[0][2] == pytest.approx(place.position[2] + 0.180)  # 툴 z가 아래라 플랜지는 TCP 위
+    tcp_z = cfg["grip"]["tcp_offset_mm"][2] / 1000.0
+    assert ee[0][2] == pytest.approx(place.position[2] + tcp_z)  # 툴 z가 아래라 플랜지는 TCP 위
     back = g.tcp_pose_for_ee(*ee, cfg)
     assert back[0] == pytest.approx(place.position)
 
@@ -125,8 +128,9 @@ def test_tcp_ee_round_trip(cfg):
 def test_attached_item_hangs_below_tcp(cfg):
     coke = item(dims=(66, 66, 122), position=(45, 45, 61))
     position, _ = g.attached_item_pose(coke, cfg)
-    # 상품 중심 = TCP에서 (높이/2 - grip_from_top) = 31 mm 더 툴 z 방향, 플랜지에서는 180 + 31
-    assert position == pytest.approx((0.0, 0.0, 0.211))
+    # 상품 중심 = 손가락 끝(66 mm로 닫았을 때)에서 (높이/2 - grip_from_top) = 31 mm 더 툴 z 방향
+    tip = g.fingertip_offset(66.0, cfg)[2, 3]
+    assert position == pytest.approx((0.0, 0.0, tip + 0.031))
 
 
 @pytest.mark.parametrize("posx", [
@@ -175,18 +179,21 @@ def test_rejects_item_outside_region(cfg, plan_dict):
     assert any("coca_cola#1: x -13~53 mm is outside allowed_region" in e for e in errors)
 
 
-def test_rejects_gripper_body_hitting_wall(cfg, plan_dict):
-    # 그리퍼 몸통 120 mm(±60) → 콜라 중심 x 45면 몸통 -15 ~ 105, 안쪽 벽은 -10
-    plan_dict["steps"][0]["position_mm"]["x"] = 45
+def test_rejects_gripper_hitting_wall(cfg, plan_dict):
+    # 콜라 x 70에서 RG2(놓을 때 104 mm로 벌림)는 x -6 ~ 146. x 60으로 옮기면 안쪽 벽 -10을 넘음
+    plan_dict["steps"][0]["position_mm"]["x"] = 60
     errors = g.validate_plan(plan_dict, cfg)
-    assert errors == ["#1 coca_cola#1: gripper body x -15~105 mm hits the bag wall (inner -10~310) at place; "
-                      "move the item 5 mm inward"]
+    assert len(errors) == 1
+    assert errors[0].startswith("#1 coca_cola#1: gripper x -16~") and "hits the bag wall (inner -10~310)" in errors[0]
 
 
 def test_gripper_footprint_follows_yaw(cfg):
-    low, high = g.gripper_footprint_at_place(item(dims=(66, 66, 122), position=(150, 120, 61), yaw=90), cfg)
-    assert (high - low)[:2] == pytest.approx([70, 120])   # yaw 90이면 120 mm 폭이 봉투 y로
-    assert low[2] == pytest.approx(122 - 30 + 10 + 50)      # place TCP + (180 - 130)
+    coke = dict(dims=(66, 66, 122), position=(150, 120, 61))
+    low0, high0 = g.gripper_footprint_at_place(item(yaw=0, **coke), cfg)
+    low9, high9 = g.gripper_footprint_at_place(item(yaw=90, **coke), cfg)
+    assert (high9 - low9)[:2] == pytest.approx((high0 - low0)[1::-1])  # yaw 90이면 x·y 폭이 바뀜
+    assert (high0 - low0)[0] > 140                                        # 손가락이 봉투 x로 벌어짐 (104 + 손가락)
+    assert low0[2] == pytest.approx(122 - 30 + 10)                        # 가장 낮은 점 = 손가락 끝 = place TCP
 
 
 def test_rejects_item_above_fill_height(cfg, plan_dict):
@@ -206,14 +213,14 @@ def test_rejects_malformed_json(cfg):
 
 def test_accepts_v1_format_and_experiment_record(cfg):
     v1 = {"status": "planned", "reason": "", "assumptions": [], "steps": [
-        {"sequence": 1, "item_id": "spam_1", "product_id": "spam", "position_mm": {"x": 60, "y": 40, "z": 28},
+        {"sequence": 1, "item_id": "spam_1", "product_id": "spam", "position_mm": {"x": 150, "y": 120, "z": 28},
          "orientation": "upright", "yaw_deg": 0, "layer": 1, "supported_by": [],
          "assumed_dimensions_mm": {"width": 100, "depth": 60, "height": 55}, "assumed_weight_g": 230, "reason": ""}]}
     assert g.validate_plan({"experiment": "x", "plan": v1}, cfg) == []
     alt = copy.deepcopy(v1)
     alt["status"] = "feasible"
     alt["plan"] = alt.pop("steps")
-    alt["plan"][0]["position_mm"] = [60, 40, 28]
+    alt["plan"][0]["position_mm"] = [150, 120, 28]
     assert g.validate_plan(alt, cfg) == []
 
 
@@ -227,3 +234,65 @@ def test_quaternion_helpers_agree():
     r = g.rpy_to_matrix([10, -20, 30])
     assert g.quat_to_matrix(g.matrix_to_quat(r)) == pytest.approx(r, abs=1e-12)
     assert np.allclose(g.zyz_to_matrix(g.matrix_to_zyz(r)), r)
+
+
+# ---------------------------------------------------------------- RG2 모델
+
+def test_rg2_width_angle_round_trip(cfg):
+    model = g.gripper_model(cfg)
+    assert 100 < model.max_width < 110 and model.min_width == pytest.approx(0.0, abs=1.0)
+    for width in (10.0, 40.0, 66.0, 100.0):
+        assert model.width_for_angle(model.angle_for_width(width)) == pytest.approx(width, abs=0.3)
+    # 닫을수록 손가락 끝이 아래(장착면에서 멀리)로 내려감 (평행 링크)
+    assert model.tip_height(20.0) > model.tip_height(60.0) > model.tip_height(100.0)
+
+
+def test_fingertip_matches_tcp_offset_at_reference_width(cfg):
+    ref = cfg["gripper_model"]["tcp_reference_width_mm"]
+    tip = g.fingertip_offset(ref, cfg)[:3, 3] * 1000.0
+    assert tip == pytest.approx(cfg["grip"]["tcp_offset_mm"], abs=0.5)
+
+
+def test_mount_offset_must_match_tcp_offset(cfg):
+    from packing_motion.gripper import Rg2Model
+    cfg["gripper_model"]["mount_offset_mm"] = [0.0, 0.0, 20.0]
+    with pytest.raises(ValueError, match="tcp_offset_mm"):
+        Rg2Model(cfg["gripper_model"], cfg["grip"]["tcp_offset_mm"])
+    cfg["gripper_model"]["mount_offset_mm"] = "auto"
+    cfg["grip"]["tcp_offset_mm"] = [0.0, 0.0, 250.0]
+    model = Rg2Model(cfg["gripper_model"], cfg["grip"]["tcp_offset_mm"])
+    assert model.fingertip_offset(cfg["gripper_model"]["tcp_reference_width_mm"])[2, 3] == pytest.approx(0.250)
+
+
+def test_grip_across_narrower_side(cfg):
+    spam = item(dims=(100, 60, 55), position=(150, 120, 28))
+    assert g.grip_width(spam, cfg) == pytest.approx(60)            # narrower: 60 mm 쪽을 잡음
+    cfg["grip"]["grip_across"] = "width"
+    assert g.grip_width(spam, cfg) == pytest.approx(100)
+
+
+def test_deformable_bag_is_squeezed_rigid_box_is_rejected(cfg, plan_dict):
+    assert g.validate_plan(plan_dict, cfg) == []                     # 쫄병스낵 115 mm → 104 mm로 눌러 잡음
+    bag = g.parse_plan(plan_dict).items[3]
+    assert g.closed_width(bag, cfg) == pytest.approx(g.gripper_model(cfg).max_width)
+    for prop in plan_dict["item_properties"]:
+        if prop["item_id"] == "jjolbyeong#1":
+            prop["deformable"] = False
+    errors = g.validate_plan(plan_dict, cfg)
+    assert len(errors) == 1 and "wider than the RG2 opening" in errors[0]
+
+
+def test_motion_target_puts_fingertip_on_place(cfg):
+    coke = item(dims=(66, 66, 122), position=(70, 45, 61))
+    _, place = g.place_targets(coke, cfg)
+    _, command = g.motion_targets(coke, cfg)
+    ee = g.pose_matrix(*g.ee_pose_for_tcp(command.position, command.quat_xyzw, cfg))  # 로봇이 가는 link_6
+    tip = ee @ g.fingertip_offset(g.closed_width(coke, cfg), cfg)
+    assert tip[:3, 3] == pytest.approx(place.position, abs=1e-9)
+
+
+def test_release_width(cfg):
+    coke = item(dims=(66, 66, 122), position=(70, 45, 61))
+    assert g.release_width(coke, cfg) == pytest.approx(cfg["gripper_model"]["open_width_mm"])
+    cfg["gripper_model"]["release_margin_mm"] = 20.0
+    assert g.release_width(coke, cfg) == pytest.approx(86.0)

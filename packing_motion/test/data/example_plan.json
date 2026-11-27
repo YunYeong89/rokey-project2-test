@@ -155,7 +155,7 @@
       "item_id": "spam#1",
       "position_mm": {
         "x": 175,
-        "y": 65,
+        "y": 70,
         "z": 28
       },
       "orientation": "upright",
@@ -169,7 +169,7 @@
       "item_id": "tuna_can#1",
       "position_mm": {
         "x": 175,
-        "y": 65,
+        "y": 70,
         "z": 75
       },
       "orientation": "upright",
@@ -184,15 +184,15 @@
       "sequence": 4,
       "item_id": "jjolbyeong#1",
       "position_mm": {
-        "x": 215,
-        "y": 175,
+        "x": 70,
+        "y": 165,
         "z": 28
       },
       "orientation": "flat",
-      "yaw_deg": 0,
+      "yaw_deg": 90,
       "layer": 1,
       "supported_by": [],
-      "reason": "취약한 봉지 과자를 마지막에 뒤쪽 가장자리"
+      "reason": "취약한 봉지 과자를 마지막에 왼쪽 뒤 바닥 (yaw 90: 115 mm 쪽을 눌러 잡음)"
     }
   ],
   "assumptions": [

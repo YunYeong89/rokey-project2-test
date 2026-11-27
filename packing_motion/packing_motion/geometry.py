@@ -19,6 +19,8 @@ import math
 
 import numpy as np
 
+from packing_motion.gripper import gripper_model
+
 OK_STATUS = ("planned", "feasible")
 ORIENTATIONS = ("upright", "flat")
 YAWS = (0, 90)
@@ -40,6 +42,8 @@ class Item:
     dims_mm: tuple = None       # default_orientation 기준 (width, depth, height)
     default_orientation: str = "upright"
     weight_g: float = None
+    shape: str = None           # v2 item_properties.shape (box | cylinder | bag), 화면 모양 고를 때만 씀
+    deformable: bool = False    # v2 item_properties.deformable: 눌러 잡을 수 있음 (deformable_squeeze_mm)
 
 
 @dataclass
@@ -56,92 +60,9 @@ class Target:
     quat_xyzw: tuple
 
 
-# ---------------------------------------------------------------- 회전
-
-def rot_x(deg):
-    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
-    return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
-
-
-def rot_y(deg):
-    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
-    return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
-
-
-def rot_z(deg):
-    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
-    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
-
-
-def rpy_to_matrix(rpy_deg):
-    """고정축 roll(x) → pitch(y) → yaw(z) (URDF rpy와 같음)."""
-    roll, pitch, yaw = rpy_deg
-    return rot_z(yaw) @ rot_y(pitch) @ rot_x(roll)
-
-
-def matrix_to_quat(m):
-    """3x3 회전 행렬 → (x, y, z, w), w >= 0."""
-    m = np.asarray(m, dtype=float)
-    trace = m[0, 0] + m[1, 1] + m[2, 2]
-    if trace > 0:
-        s = 2.0 * math.sqrt(trace + 1.0)
-        q = [(m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, 0.25 * s]
-    elif m[0, 0] > m[1, 1] and m[0, 0] > m[2, 2]:
-        s = 2.0 * math.sqrt(1.0 + m[0, 0] - m[1, 1] - m[2, 2])
-        q = [0.25 * s, (m[0, 1] + m[1, 0]) / s, (m[0, 2] + m[2, 0]) / s, (m[2, 1] - m[1, 2]) / s]
-    elif m[1, 1] > m[2, 2]:
-        s = 2.0 * math.sqrt(1.0 + m[1, 1] - m[0, 0] - m[2, 2])
-        q = [(m[0, 1] + m[1, 0]) / s, 0.25 * s, (m[1, 2] + m[2, 1]) / s, (m[0, 2] - m[2, 0]) / s]
-    else:
-        s = 2.0 * math.sqrt(1.0 + m[2, 2] - m[0, 0] - m[1, 1])
-        q = [(m[0, 2] + m[2, 0]) / s, (m[1, 2] + m[2, 1]) / s, 0.25 * s, (m[1, 0] - m[0, 1]) / s]
-    q = np.array(q)
-    q /= np.linalg.norm(q)
-    return tuple(float(v) for v in (q if q[3] >= 0 else -q))
-
-
-def quat_to_matrix(q):
-    x, y, z, w = np.asarray(q, dtype=float) / np.linalg.norm(q)
-    return np.array([
-        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
-
-
-def zyz_to_matrix(zyz_deg):
-    """두산 posx 회전 (rx, ry, rz) = Rz(rx) · Ry(ry) · Rz(rz)."""
-    a, b, c = zyz_deg
-    return rot_z(a) @ rot_y(b) @ rot_z(c)
-
-
-def matrix_to_zyz(m, eps=1e-9):
-    """3x3 → ZYZ 오일러 (deg). ry가 0 또는 180일 때(특이점)는 rz = 0으로 둡니다."""
-    m = np.asarray(m, dtype=float)
-    b = math.acos(max(-1.0, min(1.0, m[2, 2])))
-    if math.sin(b) > eps:
-        a = math.atan2(m[1, 2], m[0, 2])
-        c = math.atan2(m[2, 1], -m[2, 0])
-    elif m[2, 2] > 0:
-        a, c = math.atan2(m[1, 0], m[0, 0]), 0.0
-    else:
-        a, c = math.atan2(-m[1, 0], -m[0, 0]), 0.0
-    return [math.degrees(a), math.degrees(b), math.degrees(c)]
-
-
-def transform(position, rotation):
-    t = np.eye(4)
-    t[:3, :3] = rotation
-    t[:3, 3] = position
-    return t
-
-
-def pose_of(t):
-    """4x4 → (position tuple, quat tuple)."""
-    return tuple(float(v) for v in t[:3, 3]), matrix_to_quat(t[:3, :3])
-
-
-def pose_matrix(position, quat):
-    return transform(position, quat_to_matrix(quat))
+from packing_motion.geometry_core import (  # noqa: F401  (다른 모듈이 g.rot_z 등으로 씀)
+    matrix_to_quat, matrix_to_zyz, pose_matrix, pose_of, quat_to_matrix, rot_x, rot_y, rot_z, rpy_to_matrix,
+    transform, zyz_to_matrix)
 
 
 # ---------------------------------------------------------------- 계획 읽기
@@ -204,7 +125,8 @@ def parse_plan(data):
                 supported_by=[str(s) for s in step.get("supported_by") or []],
                 dims_mm=_wdh(dims, f"{item_id}.dimensions"),
                 default_orientation=str(prop.get("default_orientation", "upright")),
-                weight_g=step.get("assumed_weight_g", prop.get("weight_g"))))
+                weight_g=step.get("assumed_weight_g", prop.get("weight_g")),
+                shape=prop.get("shape"), deformable=bool(prop.get("deformable", False))))
         except KeyError as e:
             raise PlanError(f"step {i} is missing {e}") from None
         except (TypeError, ValueError) as e:
@@ -242,9 +164,27 @@ def item_center_base(item, cfg):
     return bag_to_base_mm(item.position_mm, cfg)
 
 
+def horizontal_dims(item):
+    """yaw를 적용하기 전 (orientation만 반영) 수평 길이 (width 방향, depth 방향) mm."""
+    w, d, h = item.dims_mm
+    if item.orientation == "flat" and item.default_orientation != "flat":
+        d, h = h, d
+    return w, d
+
+
+def grip_yaw_deg(item, cfg):
+    """툴을 상품 yaw보다 더 돌리는 각도: grip.grip_across가 narrower이고 depth가 width보다 좁으면 90
+    (손가락이 상품의 좁은 수평 방향을 잡음), 아니면 0 (손가락이 상품 width 방향)."""
+    if cfg["grip"].get("grip_across", "width") != "narrower" or item.dims_mm is None:
+        return 0.0
+    w, d = horizontal_dims(item)
+    return 90.0 if d < w else 0.0
+
+
 def tcp_rotation(item, cfg):
-    """놓는 자세 = Rz(bag_yaw + yaw_deg) · tcp_down."""
-    return rot_z(cfg["bag"]["yaw_deg"] + item.yaw_deg) @ rpy_to_matrix(cfg["grip"]["tcp_down_rpy_deg"])
+    """놓는 자세 = Rz(bag_yaw + yaw_deg + grip_yaw) · tcp_down."""
+    yaw = cfg["bag"]["yaw_deg"] + item.yaw_deg + grip_yaw_deg(item, cfg)
+    return rot_z(yaw) @ rpy_to_matrix(cfg["grip"]["tcp_down_rpy_deg"])
 
 
 def place_targets(item, cfg):
@@ -284,18 +224,88 @@ def tcp_pose_for_ee(position, quat, cfg):
 
 
 def placed_item_box(item, cfg):
-    """놓은 상품의 충돌 상자: (size m, position m, quat) base 좌표, 축은 봉투 축."""
+    """놓은 상품의 외접 상자: (size m, position m, quat) base 좌표, 축은 봉투 축."""
     size = tuple(v / 1000.0 for v in rotated_dims(item))
     center = tuple(float(v) for v in item_center_base(item, cfg) / 1000.0)
     return size, center, matrix_to_quat(rot_z(cfg["bag"]["yaw_deg"]))
 
 
+# ---------------------------------------------------------------- 그리퍼 (RG2 모델)
+
+def grip_width(item, cfg):
+    """손가락이 벌어지는 방향의 상품 폭 (mm) = 잡을 때 RG2 명령 폭 + grip_squeeze_mm.
+    놓는 자세에서 손가락 방향(link_6 → base → 봉투)으로 외접 상자를 잰 길이입니다."""
+    return float(np.abs(grip_axis_bag(item, cfg)) @ np.asarray(rotated_dims(item), float))
+
+
+def grip_axis_bag(item, cfg):
+    """놓는 자세에서 손가락이 벌어지는 방향 (봉투 좌표 단위 벡터)."""
+    axis_base = tcp_rotation(item, cfg) @ gripper_model(cfg).opening_axis()
+    return rot_z(cfg["bag"]["yaw_deg"]).T @ axis_base
+
+
+def squeeze(item, cfg):
+    """잡을 때 상품 폭보다 덜 벌리는 양 (mm): 변형 상품(봉지)은 deformable_squeeze_mm까지 눌러 잡고
+    (RG2 최대 벌림을 넘는 만큼만), 나머지는 grip_squeeze_mm."""
+    gm = cfg["gripper_model"]
+    if item.deformable:
+        over = grip_width(item, cfg) - gripper_model(cfg).max_width
+        return max(gm["grip_squeeze_mm"], min(gm["deformable_squeeze_mm"], over))
+    return gm["grip_squeeze_mm"]
+
+
+def closed_width(item, cfg):
+    """잡은 뒤 손가락 폭 (mm): RG2 명령 폭 = 상품 폭 - squeeze (화면·충돌 모양도 같은 값)."""
+    return gripper_model(cfg).clamp_width(grip_width(item, cfg) - squeeze(item, cfg))
+
+
+def release_width(item, cfg):
+    """놓은 뒤 손가락 폭 (mm): release_margin_mm이 null이면 open_width_mm (RG.open_gripper)."""
+    margin = cfg["gripper_model"]["release_margin_mm"]
+    model = gripper_model(cfg)
+    if margin is None:
+        return model.clamp_width(cfg["gripper_model"]["open_width_mm"])
+    return model.clamp_width(grip_width(item, cfg) + margin)
+
+
+def fingertip_offset(width_mm, cfg):
+    """link_6 → 손가락 끝 4x4 at this opening. 벌림에 따라 손가락 끝 높이가 바뀝니다 (RG2 평행 링크)."""
+    return gripper_model(cfg).fingertip_offset(width_mm)
+
+
+def ee_for_fingertip(target, width_mm, cfg):
+    """손가락 끝 목표 → link_6 4x4."""
+    return pose_matrix(target.position, target.quat_xyzw) @ np.linalg.inv(fingertip_offset(width_mm, cfg))
+
+
+def motion_targets(item, cfg):
+    """(above, place)를 로봇에 보낼 TCP(컨트롤러 TCP = link_6 + tcp_offset_mm) 목표로 바꿉니다.
+    상품을 잡은 폭에서 실제 손가락 끝이 place_targets 위치에 오도록 link_6를 정하고, 그 link_6 자세의
+    컨트롤러 TCP를 돌려줍니다 (MoveIt은 다시 link_6로, DRL은 그대로 posx로 씀)."""
+    width = closed_width(item, cfg)
+    out = []
+    for target in place_targets(item, cfg):
+        position, quat = pose_of(ee_for_fingertip(target, width, cfg) @ tcp_offset_matrix(cfg))
+        out.append(Target(position, quat))
+    return tuple(out)
+
+
 def attached_item_pose(item, cfg):
-    """잡은 상품 상자의 ee_link 기준 자세 (position m, quat). 놓는 순간(place)의 TCP와 상품 위치 관계로 계산합니다."""
+    """잡은 상품(외접 상자 중심, 봉투 축)의 link_6 기준 자세 (position m, quat).
+    놓는 순간(place)의 손가락 끝과 상품 위치 관계로 계산합니다."""
     _, place = place_targets(item, cfg)
-    ee = pose_matrix(*ee_pose_for_tcp(place.position, place.quat_xyzw, cfg))
-    size, center, quat = placed_item_box(item, cfg)
+    ee = ee_for_fingertip(place, closed_width(item, cfg), cfg)
+    _, center, quat = placed_item_box(item, cfg)
     lifted = np.asarray(center) + [0.0, 0.0, cfg["grip"]["drop_gap_mm"] / 1000.0]
+    return pose_of(np.linalg.inv(ee) @ pose_matrix(lifted, quat))
+
+
+def held_pose(item, cfg, position, quat):
+    """놓을 위치 기준 자세(position, quat, base) → 같은 물체를 잡고 있을 때의 link_6 기준 자세.
+    화면용 메시·충돌 원통처럼 외접 상자와 축이 다른 모양에 씁니다."""
+    _, place = place_targets(item, cfg)
+    ee = ee_for_fingertip(place, closed_width(item, cfg), cfg)
+    lifted = np.asarray(position, float) + [0.0, 0.0, cfg["grip"]["drop_gap_mm"] / 1000.0]
     return pose_of(np.linalg.inv(ee) @ pose_matrix(lifted, quat))
 
 
@@ -328,16 +338,15 @@ def from_posx(posx):
     return tuple(float(v) / 1000.0 for v in posx[:3]), matrix_to_quat(zyz_to_matrix(posx[3:6]))
 
 
-def gripper_footprint_at_place(item, cfg):
-    """place 순간 그리퍼 몸통 상자(gripper_box_mm, link_6 기준 gripper_offset_mm)의 봉투 좌표 범위 (mm).
-    (low[x, y, z], high[x, y, z])."""
-    grip = cfg["grip"]
+def gripper_footprint_at_place(item, cfg, width_mm=None):
+    """place 순간 RG2 충돌 메시 전체의 봉투 좌표 범위 (mm): (low[x, y, z], high[x, y, z]).
+    width_mm을 주지 않으면 잡은 폭(closed)과 놓은 뒤 폭(release) 둘 다 포함합니다 (놓을 때 봉투 안에서 벌어짐)."""
     _, place = place_targets(item, cfg)
-    ee = pose_matrix(*ee_pose_for_tcp(place.position, place.quat_xyzw, cfg))
-    half = np.asarray(grip["gripper_box_mm"], float) / 2000.0
-    center = np.asarray(grip["gripper_offset_mm"], float) / 1000.0
-    corners = np.array([center + half * [sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
-    base_mm = (ee[:3, :3] @ corners.T).T * 1000.0 + ee[:3, 3] * 1000.0
+    model = gripper_model(cfg)
+    ee = ee_for_fingertip(place, closed_width(item, cfg), cfg)  # 놓는 동안 link_6는 그대로
+    widths = [width_mm] if width_mm is not None else [closed_width(item, cfg), release_width(item, cfg)]
+    vertices = np.vstack([model.collision_vertices(w) for w in widths])
+    base_mm = (vertices @ ee[:3, :3].T + ee[:3, 3]) * 1000.0
     bag = cfg["bag"]
     bag_mm = (rot_z(bag["yaw_deg"]).T @ (base_mm - np.asarray(bag["origin_base_mm"], float)).T).T
     return bag_mm.min(0), bag_mm.max(0)
@@ -395,6 +404,12 @@ def validate_plan(plan, cfg):
             if low < lo_lim - tol or high > hi_lim + tol:
                 errors.append(f"{name}: {axis} {low:.0f}~{high:.0f} mm is outside allowed_region "
                               f"{lo_lim:.0f}~{hi_lim:.0f}")
+        width, max_width = grip_width(it, cfg), gripper_model(cfg).max_width
+        if width - squeeze(it, cfg) > max_width:
+            hint = (f", even squeezed by {squeeze(it, cfg):.0f} mm" if it.deformable else "")
+            errors.append(f"{name}: {width:.0f} mm across the fingers is wider than the RG2 opening "
+                          f"{max_width:.0f} mm{hint} (rotate with yaw_deg or choose another item)")
+            continue
         low, high = gripper_footprint_at_place(it, cfg)
         bag = cfg["bag"]
         c = bag["wall_clearance_mm"]
@@ -402,7 +417,7 @@ def validate_plan(plan, cfg):
             for k, axis in enumerate("xy"):
                 inner = (-c, bag["inner_mm"][k] - c)
                 if low[k] < inner[0] or high[k] > inner[1]:
-                    errors.append(f"{name}: gripper body {axis} {low[k]:.0f}~{high[k]:.0f} mm hits the bag wall "
+                    errors.append(f"{name}: gripper {axis} {low[k]:.0f}~{high[k]:.0f} mm hits the bag wall "
                                   f"(inner {inner[0]:.0f}~{inner[1]:.0f}) at place; move the item "
                                   f"{max(inner[0] - low[k], high[k] - inner[1]):.0f} mm inward")
         if dims[2] <= grip_from_top:
