@@ -66,7 +66,8 @@ def test_squeezed_bag_collision_box_fits_between_open_fingers(cfg):
     bag.deformable = True
     _, dims, _, _ = collision_shape(bag, cfg)
     release = g.release_width(bag, cfg)
-    assert dims == pytest.approx([(release - 2.0) / 1000.0, 0.150, 0.055])  # 손가락은 봉투 x로 벌어짐 (115 쪽)
+    clearance = cfg["gripper_model"]["deformable_collision_clearance_mm"]
+    assert dims == pytest.approx([(release - clearance) / 1000.0, 0.150, 0.055])  # 손가락은 봉투 x로 벌어짐 (115 쪽)
 
 
 def test_visual_pose_scales_mesh_and_lays_flat(cfg):

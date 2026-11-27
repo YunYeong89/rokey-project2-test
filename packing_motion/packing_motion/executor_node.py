@@ -24,6 +24,7 @@ from std_msgs.msg import String
 from visualization_msgs.msg import MarkerArray
 
 from packing_motion import geometry as g
+from packing_motion import shelf as shelf_geometry
 from packing_motion.backends import make_backend, make_gripper, MoveItBackend
 from packing_motion.markers import build_markers
 from packing_motion.ros_util import load_config, parse_bool
@@ -61,6 +62,8 @@ class PackingExecutor(Node):
                                                  else "/display_planned_path", 1)
         self.busy = threading.Lock()
         self.items, self.states, self.gripper_width = [], {}, self.cfg["gripper_model"]["open_width_mm"]
+        self.layout, self.tallest, self.failed = None, 0.0, set()
+        self.use_shelf = bool(self.cfg["shelf"]["enabled"])
         self.trajectories = []
         self.create_service(ExecutePackingPlan, "/execute_packing_plan", self.on_execute, callback_group=group)
         self.get_logger().info(
@@ -83,7 +86,7 @@ class PackingExecutor(Node):
 
     def publish_markers(self):
         self.marker_pub.publish(build_markers(self.items, self.cfg, self.get_clock().now().to_msg(), self.states,
-                                              self.gripper_width))
+                                              self.gripper_width, self.layout, self.failed))
 
     def set_gripper_shape(self, width_mm):
         """그리퍼 모양(Planning Scene + 화면)을 width_mm 벌림으로 바꿉니다."""
@@ -127,9 +130,18 @@ class PackingExecutor(Node):
         if errors:
             self.report(None, None, "validate", False, "; ".join(errors))
             return False, "plan rejected: " + "; ".join(errors), []
+        self.layout, self.failed = None, set()
+        if self.use_shelf:
+            try:
+                self.layout = shelf_geometry.shelf_layout(plan.items, self.cfg)
+            except ValueError as e:
+                self.report(None, None, "validate", False, f"shelf: {e}")
+                return False, f"plan rejected: shelf: {e}", []
+            self.tallest = max(g.rotated_dims(it)[2] for it in plan.items)
         self.report(None, None, "validate", True, f"{len(plan.items)} items")
 
-        self.items, self.states = plan.items, {it.item_id: "planned" for it in plan.items}
+        start = "shelf" if self.use_shelf else "planned"
+        self.items, self.states = plan.items, {it.item_id: start for it in plan.items}
         self.gripper_width = self.cfg["gripper_model"]["open_width_mm"]
         self.publish_markers()
         if not self.backend.wait_ready(READY_TIMEOUT_S):
@@ -138,7 +150,8 @@ class PackingExecutor(Node):
         if self.scene is not None:
             if not self.scene.wait_ready(READY_TIMEOUT_S):
                 return False, "planning scene services are not available", []
-            ok, msg = self.scene.reset(self.gripper_width)
+            shelf_items = [(it, self.layout[it.item_id]) for it in plan.items] if self.use_shelf else None
+            ok, msg = self.scene.reset(self.gripper_width, shelf_items)
             self.report(None, None, "scene_reset", ok, msg)
             if not ok:
                 return False, f"scene reset failed: {msg}", []
@@ -151,7 +164,7 @@ class PackingExecutor(Node):
             ok, message = self.pack_item(item, record)
             record["ok"] = ok
             if not ok:
-                self.states[item.item_id] = "failed"
+                self.failed.add(item.item_id)
             self.publish_markers()
             if not ok:
                 return False, f"stopped at #{item.sequence} {item.item_id}: {message}", results
@@ -175,15 +188,20 @@ class PackingExecutor(Node):
         above, place = g.motion_targets(item, self.cfg)
         closed, release = g.closed_width(item, self.cfg), g.release_width(item, self.cfg)
         self.trajectories = []
+        self.lowered_at_shelf = None  # 선반에서 집으려고 내려간 동안: 복귀할 pick_above
         moved_down = False  # place 쪽으로 내려간 뒤 그리퍼를 열기 전
+        pick_above = None
         try:
-            self.step(record, item, "pick", lambda: self.pick_item(item, closed))
-            self.step(record, item, "gripper_closed",
-                      lambda: self.set_gripper_shape(self.gripper_width_after(closed)))
-            if self.scene is not None:
-                self.step(record, item, "attach", lambda: self.scene.attach_item(item))
-            self.states[item.item_id] = "held"
-            self.publish_markers()
+            if self.use_shelf:
+                pick_above = self.pick_from_shelf(item, record, closed)
+            else:
+                self.step(record, item, "pick", lambda: self.pick_item(item, closed))
+                self.step(record, item, "gripper_closed",
+                          lambda: self.set_gripper_shape(self.gripper_width_after(closed)))
+                if self.scene is not None:
+                    self.step(record, item, "attach", lambda: self.scene.attach_item(item))
+                self.states[item.item_id] = "held"
+                self.publish_markers()
             self.step(record, item, "move_above", lambda: self.backend.move_free(above.position, above.quat_xyzw))
             moved_down = True
             self.step(record, item, "move_place", lambda: self.backend.move_linear(place.position, place.quat_xyzw))
@@ -197,6 +215,10 @@ class PackingExecutor(Node):
             self.step(record, item, "retreat", lambda: self.backend.move_linear(above.position, above.quat_xyzw))
             return True, ""
         except StepFailed as e:  # 각 동작은 끝난 뒤에만 결과가 오므로 여기서는 이미 멈춘 상태
+            if self.lowered_at_shelf is not None:  # 선반에서 집다가 실패: 선반 위로 직선 복귀
+                target = self.lowered_at_shelf
+                ok, msg = self.backend.move_linear(target.position, target.quat_xyzw)
+                self.report(record, item, "recover_shelf_above", ok, msg)
             if moved_down:  # place로 내려가는 중·후 실패: 그리퍼를 연 적 없이 above로 올라옵니다
                 ok, msg = self.backend.move_linear(above.position, above.quat_xyzw)
                 self.report(record, item, "recover_above", ok, msg)
@@ -209,6 +231,30 @@ class PackingExecutor(Node):
             return
         msg = DisplayTrajectory(trajectory=[t for t in self.trajectories if t is not None])
         self.display_pub.publish(msg)
+
+    def pick_from_shelf(self, item, record, closed_width_mm):
+        """선반 위 상품을 위에서 집습니다: pick_above (자유) → pick (직선) → 닫기 → attach → pick_above (직선).
+        TODO: 실제 상품 위치는 /get_grasp_positions(vision_project/detection.py)로 바꿔야 합니다.
+        지금은 선반 배치(shelf.shelf_layout)대로 놓여 있다고 가정합니다."""
+        above, pick = shelf_geometry.pick_motion_targets(item, self.cfg, self.layout[item.item_id], self.tallest)
+        self.step(record, item, "move_pick_above", lambda: self.backend.move_free(above.position, above.quat_xyzw))
+        self.lowered_at_shelf = above
+        self.step(record, item, "move_pick", lambda: self.backend.move_linear(pick.position, pick.quat_xyzw))
+        self.step(record, item, "close_gripper", lambda: self.close_gripper(closed_width_mm))
+        self.step(record, item, "gripper_closed", lambda: self.set_gripper_shape(self.gripper_width_after(closed_width_mm)))
+        if self.scene is not None:
+            self.step(record, item, "attach", lambda: self.scene.pick_from_shelf(item))
+        self.states[item.item_id] = "held"
+        self.publish_markers()
+        self.step(record, item, "lift", lambda: self.backend.move_linear(above.position, above.quat_xyzw))
+        self.lowered_at_shelf = None
+        return above
+
+    def close_gripper(self, width_mm):
+        """잡기: RG2를 상품 폭으로 닫습니다 (힘 gripper.grip_force, 닿으면 멈춤)."""
+        if self.dry_run:
+            return True, "skipped (dry run)"
+        return self.gripper.close(width_mm)
 
     def pick_item(self, item, closed_width_mm):
         """TODO: /get_grasp_positions(vision_project/detection.py)와 vision_project/pick.py의 집기 로직을 연결하고,

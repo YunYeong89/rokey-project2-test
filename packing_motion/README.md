@@ -17,6 +17,7 @@ packing_motion/
 │   ├── gripper.py             ROS 없음: RG2 모델 (폭 ↔ 관절각, 부품 자세, 손가락 끝, 장착)
 │   ├── item_shapes.py         ROS 없음: 상품 → 화면 모양·색, 충돌용 CYLINDER/BOX
 │   ├── item_meshes.py         ROS 없음: 상품 메시 생성기 (make_item_meshes)
+│   ├── shelf.py               ROS 없음: 선반 위 상품 배치, 위에서 집는 목표
 │   ├── scene.py               Planning Scene: 봉투, RG2 메시 attach, held_* attach/detach, placed_*
 │   ├── backends.py            MoveItBackend / DrlBackend (같은 인터페이스), RG2·mock 그리퍼
 │   ├── executor_node.py       /execute_packing_plan, /packing_status
@@ -29,9 +30,16 @@ packing_motion/
 
 상품을 `sequence` 순서대로 하나씩 처리한다.
 
-1. `pick_item(item, closed_width)`: **지금은 stub**이라 이미 잡은 상태라고 가정한다. TODO로 `/get_grasp_positions`와 `vision_project/pick.py`의 집기 로직을 연결하고, RG2 명령 폭으로 `closed_width`를 써야 한다.
-2. 그리퍼 모양을 닫힌 폭으로 바꾸고(`gripper_closed`), 잡은 상품을 `link_6`에 attach 한다 (`held_<item_id>`).
-   - 실제 그리퍼가 연결돼 있으면 `RG.get_width` 측정값으로 모양을 바꾼다.
+1. **선반에서 집기** (`shelf.enabled: true`, 기본):
+   - 상품은 로봇 −Y 쪽 선반 윗면에 sequence 순서대로 한 줄로 놓여 있다고 가정한다 (`shelf.shelf_layout`).
+     봉투에 놓일 때와 같은 방향으로 두므로 집을 때와 놓을 때 그리퍼-상품 관계가 같다.
+   - `move_pick_above`(자유) → `move_pick`(직선) → `close_gripper`(RG2를 상품 폭 − `close_overtravel_mm`로, 잡힘 확인)
+     → `gripper_closed`(모양) → `attach`(선반 상품 `shelf_<id>`를 지우고 `held_<id>`로 붙임) → `lift`(직선).
+   - 들어 올리는 높이는 잡은 상품 바닥이 선반 위 가장 높은 상품보다 `lift_clearance_mm` 위다.
+   - **위에서 집는다.** `vision_project/pick.py`는 −Y 방향 수평으로 옆에서 집는데, 그렇게 잡으면 봉투에 위에서 넣으려면 다시 잡아야 해서 이 흐름에 맞지 않는다.
+   - TODO: 실제 상품 위치를 `/get_grasp_positions`(vision_project/detection.py) 결과로 바꿔야 한다. 지금은 선반 배치 계산값이다.
+   - `shelf.enabled: false`면 이전처럼 `pick_item` stub(이미 잡은 상태)으로 시작한다.
+2. 실제 그리퍼가 연결돼 있으면 그리퍼 모양을 `RG.get_width` 측정값으로 바꾼다.
 3. **above**로 `move_free` 한다.
    - 목표는 직전 관절값에 가장 가까운 충돌 없는 IK 해이고, OMPL로 계획한다.
    - IK가 실패하면 자세 목표로 계획하는데, 이 경우 OMPL이 해를 무작위로 골라 팔 자세가 크게 바뀔 수 있다.
@@ -63,12 +71,18 @@ packing_motion/
 - 장착: `gripper_model.mount_rpy_deg`, `mount_offset_mm`. `tcp_reference_width_mm`에서 손가락 끝이 `grip.tcp_offset_mm`과 0.5 mm 넘게 다르면 시작할 때 오류를 낸다. `mount_offset_mm: auto`로 두면 tcp_offset_mm에 맞춰 계산한다.
 - 손가락이 잡은 상품에 닿아 있어도 같은 `link_6`에 붙은 물체끼리라 MoveIt이 충돌로 보지 않는다 (가상 로봇에서 확인).
 
+### 선반 `shelf`
+- base 좌표 상자(`min_mm`~`max_mm`, 윗면 = `max_mm` z)로 근사한다. 다리와 아래 칸은 무시하고 윗면까지 꽉 찬 상자이다.
+- Planning Scene에 `shelf`와 선반 위 상품 `shelf_<id>`를 넣는다. 화면에는 갈색 상자와 상품 메시가 보인다.
+- 기본값 x −200~500, y −560~−330, 윗면 60 mm는 **임시값**이다. 예시 상품 4개와 열린 그리퍼 폭이 들어가고, 봉투와 겹치지 않게 정했다.
+- 상품이 선반에 다 안 들어가면 실행 전에 거부한다.
+
 ### 상품 모양
 - 화면(`/packing_markers`)은 `meshes/items/<style>.stl`을 상품 치수에 맞게 늘려 그리고, 상품별 색을 쓴다.
   - 모양은 config `items.products[상품 id]` → `items.shapes[계획 shape]` → 직육면체 순서로 고른다.
   - 상태별로 다르게 그린다: 계획 = 반투명, 잡은 상품 = 손가락 사이에서 로봇을 따라감, 놓은 상품 = 불투명, 실패 = 빨강.
 - 충돌 검사(Planning Scene)는 원통 상품 = CYLINDER, 나머지 = 외접 BOX로 단순하게 쓴다.
-  - 눌러 잡은 봉지는 놓은 뒤 손가락 간격 − 2 mm로 상자 폭을 줄인다. 실제 봉지 폭 그대로 두면 열린 손가락이 상자 안에 박혀 빠져나오는 경로를 못 찾는다.
+  - 눌러 잡은 봉지는 상자 폭을 열린 손가락 간격 − `deformable_collision_clearance_mm`(6 mm)로 줄인다. 실제 봉지 폭 그대로 두면 열린 손가락이 상자 안에 박혀 빠져나오지도, 집으러 내려가지도 못한다. 2 mm였을 때는 실제 실행의 관절 오차로 손가락이 닿아 실패했다.
 - 계획 검사(영역, 지지 순서 등)는 그대로 외접 직육면체 기준이다.
 
 ### 실패 처리
@@ -186,7 +200,7 @@ ros2 service call /execute_packing_plan packing_motion_interfaces/srv/ExecutePac
 ## 시험
 
 ```bash
-cd packing_motion && python3 -m pytest test   # ROS 없이 58개 (geometry, RG2 모델, 상품 모양·메시)
+cd packing_motion && python3 -m pytest test   # ROS 없이 64개 (geometry, RG2 모델, 상품 모양·메시, 선반)
 ```
 
 가상 로봇(M0609 에뮬레이터)에서 예시 계획(콜라, 스팸, 스팸 위 2층 참치캔, 쫄병스낵)을 시험한 결과:

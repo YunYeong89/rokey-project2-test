@@ -13,6 +13,7 @@ from packing_motion import geometry as g
 from packing_motion.gripper import gripper_model
 from packing_motion.item_shapes import appearance, visual_pose
 from packing_motion.ros_util import pose_msg
+from packing_motion.shelf import shelf_box
 
 MESH_URI = "package://packing_motion/"
 RG2_COLORS = {"base_link": (0.86, 0.87, 0.88, 1.0), "outer_knuckle": (0.80, 0.81, 0.83, 1.0),
@@ -83,31 +84,58 @@ def gripper_markers(cfg, stamp, width_mm):
     return out
 
 
-def item_marker(item, cfg, stamp, state):
-    """상품 화면용 메시. held면 link_6 기준(frame_locked), 아니면 놓을 자리(base)."""
+def item_marker(item, cfg, stamp, location, shelf_center_mm=None, failed=False, ghost=False):
+    """상품 화면용 메시.
+    location: shelf (선반 위, shelf_center_mm) | held (link_6 기준, frame_locked) | placed / planned (봉투 안 놓을 자리).
+    ghost=True면 놓을 자리 미리보기(반투명, ns targets)."""
     look = appearance(item, cfg)
     position, quat, scale = visual_pose(item, cfg)
-    if state == "held":
-        m = _marker(cfg["robot"]["ee_link"], "items", item.sequence, Marker.MESH_RESOURCE, stamp)
+    ns = "targets" if ghost else "items"
+    if location == "held" and not ghost:
+        m = _marker(cfg["robot"]["ee_link"], ns, item.sequence, Marker.MESH_RESOURCE, stamp)
         m.frame_locked = True
         m.pose = pose_msg(*g.held_pose(item, cfg, position, quat))
     else:
-        m = _marker(cfg["robot"]["base_frame"], "items", item.sequence, Marker.MESH_RESOURCE, stamp)
+        if location == "shelf" and not ghost:
+            position = tuple(v / 1000.0 for v in shelf_center_mm)
+        m = _marker(cfg["robot"]["base_frame"], ns, item.sequence, Marker.MESH_RESOURCE, stamp)
         m.pose = pose_msg(position, quat)
     m.mesh_resource = MESH_URI + look.mesh
     m.scale.x, m.scale.y, m.scale.z = scale
     color = list(look.color)
-    if state == "planned":
+    if ghost:
         color[3] = PLANNED_ALPHA
-    elif state == "failed":
+    elif failed:
         color = list(FAILED_COLOR)
     m.color = _color(color)
     return m
 
 
-def build_markers(items, cfg, stamp, states=None, gripper_width=None):
-    """items: geometry.Item 목록. states: {item_id: planned | held | placed | failed}.
-    gripper_width: RG2 화면 벌림 폭 (mm, None이면 open_width_mm)."""
+def label_marker(item, cfg, stamp, location, shelf_center_mm=None):
+    """상품 번호·이름. 상품이 있는 곳(선반 / 그리퍼 / 봉투) 위에 붙습니다."""
+    size, center, _ = g.placed_item_box(item, cfg)
+    if location == "shelf":
+        center = tuple(v / 1000.0 for v in shelf_center_mm)
+    above_item = (center[0], center[1], center[2] + size[2] / 2 + 0.02)
+    if location == "held":  # 잡은 상품은 라벨도 그리퍼(link_6)를 따라감
+        label = _marker(cfg["robot"]["ee_link"], "labels", item.sequence, Marker.TEXT_VIEW_FACING, stamp)
+        label.frame_locked = True
+        _, bag_center, _ = g.placed_item_box(item, cfg)
+        above_bag = (bag_center[0], bag_center[1], bag_center[2] + size[2] / 2 + 0.02)
+        label.pose = pose_msg(g.held_pose(item, cfg, above_bag, (0, 0, 0, 1))[0], (0, 0, 0, 1))
+    else:
+        label = _marker(cfg["robot"]["base_frame"], "labels", item.sequence, Marker.TEXT_VIEW_FACING, stamp)
+        label.pose = pose_msg(above_item, (0, 0, 0, 1))
+    label.scale.z = 0.02
+    label.color = _color((1.0, 1.0, 1.0, 1.0))
+    label.text = f"{item.sequence} {item.item_id}"
+    return label
+
+
+def build_markers(items, cfg, stamp, states=None, gripper_width=None, shelf_layout=None, failed=()):
+    """items: geometry.Item 목록. states: {item_id: shelf | held | placed | planned} (상품이 있는 곳,
+    planned = 선반 없이 시작해 아직 잡지 않음). failed: 실패한 item_id (빨강).
+    gripper_width: RG2 화면 벌림 폭 (mm, None이면 open_width_mm). shelf_layout: {item_id: 선반 위 중심 mm}."""
     frame = cfg["robot"]["base_frame"]
     bag = cfg["bag"]
     states = states or {}
@@ -123,6 +151,13 @@ def build_markers(items, cfg, stamp, states=None, gripper_width=None):
     region = bag["allowed_region_mm"]
     arr.markers.append(_wire_box(frame, "allowed_region", 0, stamp, [region[a][0] for a in "xyz"],
                                  [region[a][1] for a in "xyz"], cfg, (0.2, 0.7, 1.0, 1.0)))
+    if shelf_layout is not None:
+        size, position, quat = shelf_box(cfg)
+        board = _marker(frame, "shelf", 0, Marker.CUBE, stamp)
+        board.pose = pose_msg(position, quat)
+        board.scale.x, board.scale.y, board.scale.z = size
+        board.color = _color(cfg["shelf"]["color"])
+        arr.markers.append(board)
     width = cfg["gripper_model"]["open_width_mm"] if gripper_width is None else gripper_width
     arr.markers += gripper_markers(cfg, stamp, width)
 
@@ -130,22 +165,13 @@ def build_markers(items, cfg, stamp, states=None, gripper_width=None):
         mid = it.sequence
         if it.dims_mm is None:
             continue
-        state = states.get(it.item_id, "planned")
-        arr.markers.append(item_marker(it, cfg, stamp, state))
-
-        size, center, _ = g.placed_item_box(it, cfg)
-        above_item = (center[0], center[1], center[2] + size[2] / 2 + 0.02)
-        if state == "held":  # 잡은 상품은 라벨도 그리퍼(link_6)를 따라감
-            label = _marker(cfg["robot"]["ee_link"], "labels", mid, Marker.TEXT_VIEW_FACING, stamp)
-            label.frame_locked = True
-            label.pose = pose_msg(g.held_pose(it, cfg, above_item, (0, 0, 0, 1))[0], (0, 0, 0, 1))
-        else:
-            label = _marker(frame, "labels", mid, Marker.TEXT_VIEW_FACING, stamp)
-            label.pose = pose_msg(above_item, (0, 0, 0, 1))
-        label.scale.z = 0.02
-        label.color = _color((1.0, 1.0, 1.0, 1.0))
-        label.text = f"{it.sequence} {it.item_id}"
-        arr.markers.append(label)
+        location = states.get(it.item_id, "planned")
+        center = shelf_layout.get(it.item_id) if shelf_layout else None
+        if location != "planned":
+            arr.markers.append(item_marker(it, cfg, stamp, location, center, failed=it.item_id in failed))
+        if location != "placed":
+            arr.markers.append(item_marker(it, cfg, stamp, "planned", ghost=True))
+        arr.markers.append(label_marker(it, cfg, stamp, location if location != "planned" else "placed", center))
 
         above, place = g.place_targets(it, cfg)
         arr.markers += _axes(frame, "above_tcp", mid * 3, stamp, above)

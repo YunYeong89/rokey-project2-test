@@ -6,6 +6,7 @@
   doosan-robot2 URDF에 그리퍼가 없으므로 attached object로 붙이고, 벌림 폭이 바뀌면 같은 이름으로 다시 붙입니다.
 - held_<item_id>: 잡고 있는 상품 (ee_link에 붙임, 원통 상품은 CYLINDER, 나머지는 외접 BOX)
 - placed_<item_id>: 놓은 상품 (world, 같은 단순 모양)
+- shelf: 로봇 -Y 쪽 선반 (world, 상자), shelf_<item_id>: 선반 위에서 집기를 기다리는 상품 (world)
 같은 링크에 붙은 물체끼리는 MoveIt이 충돌로 보지 않으므로, 손가락이 잡은 상품에 닿아 있어도 됩니다.
 """
 
@@ -17,9 +18,10 @@ from shape_msgs.msg import Mesh, MeshTriangle, SolidPrimitive
 from packing_motion import geometry as g
 from packing_motion.gripper import gripper_model
 from packing_motion.item_shapes import collision_shape
+from packing_motion.shelf import shelf_box
 from packing_motion.ros_util import pose_msg, wait_future
 
-BAG_PREFIX, HELD_PREFIX, PLACED_PREFIX = "bag_", "held_", "placed_"
+BAG_PREFIX, HELD_PREFIX, PLACED_PREFIX, SHELF_PREFIX = "bag_", "held_", "placed_", "shelf"
 GRIPPER_ID = "rg2_gripper"
 IDENTITY = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 
@@ -102,10 +104,11 @@ class PlanningSceneManager:
 
     # ------------------------------------------------------------ 실행 단위
 
-    def reset(self, gripper_width_mm=None):
-        """이전 실행의 held_*, placed_*, 봉투, 그리퍼를 지우고 봉투·그리퍼(gripper_width_mm 벌림)를 다시 넣습니다."""
+    def reset(self, gripper_width_mm=None, shelf_items=None):
+        """이전 실행의 물체(held_*, placed_*, shelf*, 봉투, 그리퍼)를 지우고 봉투·그리퍼(gripper_width_mm 벌림)와
+        선반·선반 위 상품(shelf_items = [(item, 선반 위 중심 mm)])을 다시 넣습니다."""
         world, attached = self.current_objects()
-        ours = lambda name: name.startswith((BAG_PREFIX, HELD_PREFIX, PLACED_PREFIX)) or name == GRIPPER_ID
+        ours = lambda name: name.startswith((BAG_PREFIX, HELD_PREFIX, PLACED_PREFIX, SHELF_PREFIX)) or name == GRIPPER_ID
         detach = [self._attached(n, box_object(n, self.ee, None, None, None, CollisionObject.REMOVE))
                   for n in attached if ours(n)]
         if detach:  # 떼면 world로 돌아가므로 먼저 떼고 world에서 지웁니다
@@ -119,7 +122,24 @@ class PlanningSceneManager:
             if not ok:
                 return False, msg
         ok, msg = self.add_bag()
+        if ok and shelf_items is not None:
+            ok, msg = self.add_shelf(shelf_items)
         return (self.attach_gripper(gripper_width_mm) if ok else (ok, msg))
+
+    def add_shelf(self, shelf_items):
+        size, position, quat = shelf_box(self.cfg)
+        objects = [box_object(SHELF_PREFIX, self.base, size, position, quat)]
+        for item, center_mm in shelf_items:
+            kind, dims, _, quat = collision_shape(item, self.cfg)
+            objects.append(shape_object(f"{SHELF_PREFIX}_{item.item_id}", self.base, kind, dims,
+                                        [v / 1000.0 for v in center_mm], quat))
+        return self.apply(world=objects)
+
+    def pick_from_shelf(self, item):
+        """선반 위 상품(shelf_<id>)을 지우고 잡은 상품(held_<id>)으로 그리퍼에 붙입니다."""
+        ok, msg = self.apply(world=[box_object(f"{SHELF_PREFIX}_{item.item_id}", self.base, None, None, None,
+                                               CollisionObject.REMOVE)])
+        return self.attach_item(item) if ok else (ok, msg)
 
     def add_bag(self):
         boxes = [box_object(name, self.base, size, position, quat) for name, size, position, quat in g.bag_boxes(self.cfg)]

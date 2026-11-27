@@ -356,6 +356,11 @@ class MockGripper:
         self.logger.info(f"[mock gripper] moved to {width_mm:.1f} mm")
         return True, f"mock gripper moved to {width_mm:.1f} mm"
 
+    def close(self, width_mm):
+        time.sleep(self.delay)
+        self.logger.info(f"[mock gripper] closed on {width_mm:.1f} mm")
+        return True, f"mock gripper closed on {width_mm:.1f} mm"
+
     def width(self):
         return None
 
@@ -396,6 +401,18 @@ class RgGripper:
             return self.wait()
         except Exception as e:
             return False, f"gripper move failed: {e}"
+
+    def close(self, width_mm):
+        """상품 폭으로 닫습니다. RG2는 상품에 닿으면 grip_force로 멈춥니다 (잡힘 상태는 get_status[1])."""
+        try:
+            target = max(0.0, width_mm - self.cfg["close_overtravel_mm"])  # 닿아서 멈추도록 조금 더 좁게 명령
+            self.rg.move_gripper(int(round(target * 10)), force_val=int(self.cfg["grip_force"]))
+            ok, msg = self.wait()
+            if ok and not self.rg.get_status()[1]:
+                return False, f"no grip detected at {width_mm:.1f} mm ({msg})"
+            return ok, msg
+        except Exception as e:
+            return False, f"gripper close failed: {e}"
 
     def width(self):
         """RG.get_width 측정 폭 (mm). 읽지 못하면 None."""
