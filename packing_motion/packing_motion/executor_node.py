@@ -1,0 +1,214 @@
+"""LLM 담기 계획 실행 노드.
+
+서비스 /execute_packing_plan (packing_motion_interfaces/srv/ExecutePackingPlan)
+  요청 plan_json (packing_planning v1/v2 출력) → 응답 success, message, results_json (상품별 단계 결과)
+진행 토픽 /packing_status (std_msgs/String JSON): {"sequence", "item_id", "step", "ok", "message"}
+RViz 마커 /packing_markers (MarkerArray), dry_run 궤적 /<ns>/display_planned_path (MoveIt RViz 플러그인)
+
+상품마다: pick_item(stub) → attach → above로 move_free → place로 move_linear → 그리퍼 열기(끝날 때까지 대기)
+→ detach + 놓은 상품 추가 → above로 move_linear.
+한 단계라도 실패하면 그 자리에서 멈추고 (가능하면) above로 올라온 뒤 실패를 보고합니다. 그리퍼는 열지 않습니다.
+dry_run=true면 로봇·그리퍼를 움직이지 않고 계획 경로, Planning Scene, 마커만 만듭니다.
+"""
+
+import json
+import threading
+import time
+
+from moveit_msgs.msg import DisplayTrajectory
+import rclpy
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.node import Node
+from std_msgs.msg import String
+from visualization_msgs.msg import MarkerArray
+
+from packing_motion import geometry as g
+from packing_motion.backends import make_backend, make_gripper, MoveItBackend
+from packing_motion.markers import build_markers
+from packing_motion.ros_util import load_config, parse_bool
+from packing_motion.scene import PlanningSceneManager
+from packing_motion_interfaces.srv import ExecutePackingPlan
+
+READY_TIMEOUT_S = 30.0
+
+
+class StepFailed(Exception):
+    pass
+
+
+class PackingExecutor(Node):
+    def __init__(self):
+        super().__init__("packing_executor")
+        self.declare_parameter("config", "")
+        self.declare_parameter("dry_run", "")       # "" = 설정 파일 값, "true" / "false"
+        self.declare_parameter("backend", "")       # "" = 설정 파일 값, "moveit" / "drl"
+        self.declare_parameter("gripper_mock", "")  # "" = 설정 파일 값
+        p = lambda name: self.get_parameter(name).get_parameter_value().string_value
+        self.cfg = load_config(p("config") or None, {
+            "dry_run": parse_bool(p("dry_run")), "backend": p("backend") or None,
+            "gripper.mock": parse_bool(p("gripper_mock"))})
+        self.dry_run = bool(self.cfg["dry_run"])
+
+        group = ReentrantCallbackGroup()
+        self.backend = make_backend(self, self.cfg, self.dry_run, group)
+        self.scene = PlanningSceneManager(self, self.cfg, group) if isinstance(self.backend, MoveItBackend) else None
+        self.gripper = None if self.dry_run else make_gripper(self.cfg, self.get_logger())
+        ns = self.cfg["robot"]["namespace"]
+        self.status_pub = self.create_publisher(String, self.cfg["status_topic"], 10)
+        self.marker_pub = self.create_publisher(MarkerArray, self.cfg["markers_topic"], 1)
+        self.display_pub = self.create_publisher(DisplayTrajectory, f"/{ns}/display_planned_path" if ns
+                                                 else "/display_planned_path", 1)
+        self.busy = threading.Lock()
+        self.create_service(ExecutePackingPlan, "/execute_packing_plan", self.on_execute, callback_group=group)
+        self.get_logger().info(
+            f"packing_executor ready: backend={self.cfg['backend']} dry_run={self.dry_run} "
+            f"gripper={'none (dry run)' if self.gripper is None else type(self.gripper).__name__}")
+
+    # ------------------------------------------------------------ 보고
+
+    def report(self, record, item, step, ok, message=""):
+        entry = {"step": step, "ok": bool(ok), "message": message}
+        if record is not None:
+            record["steps"].append(entry)
+        msg = {"sequence": item.sequence if item else None, "item_id": item.item_id if item else None, **entry}
+        self.status_pub.publish(String(data=json.dumps(msg, ensure_ascii=False)))
+        text = f"[{msg['sequence']} {msg['item_id']}] {step}: {'ok' if ok else 'FAILED'} {message}"
+        if ok:  # rclpy는 한 호출 위치에서 로그 레벨을 바꿀 수 없어 나눠 씁니다
+            self.get_logger().info(text)
+        else:
+            self.get_logger().error(text)
+
+    def publish_markers(self, items, states):
+        self.marker_pub.publish(build_markers(items, self.cfg, self.get_clock().now().to_msg(), states))
+
+    # ------------------------------------------------------------ 서비스
+
+    def on_execute(self, request, response):
+        if not self.busy.acquire(blocking=False):
+            response.success, response.message = False, "another plan is being executed"
+            return response
+        try:
+            success, message, results = self.execute(request.plan_json)
+        except Exception as e:  # 예상하지 못한 오류에도 로봇을 멈추고 응답합니다
+            self.backend.stop()
+            self.get_logger().error(f"execution aborted: {e!r}")
+            success, message, results = False, f"aborted: {e}", []
+        finally:
+            self.busy.release()
+        response.success, response.message = success, message
+        response.results_json = json.dumps(results, ensure_ascii=False)
+        return response
+
+    def execute(self, plan_json):
+        try:
+            plan = g.parse_plan(plan_json)
+        except g.PlanError as e:
+            self.report(None, None, "validate", False, str(e))
+            return False, f"invalid plan: {e}", []
+        errors = g.validate_plan(plan, self.cfg)
+        if errors:
+            self.report(None, None, "validate", False, "; ".join(errors))
+            return False, "plan rejected: " + "; ".join(errors), []
+        self.report(None, None, "validate", True, f"{len(plan.items)} items")
+
+        states = {it.item_id: "planned" for it in plan.items}
+        self.publish_markers(plan.items, states)
+        if not self.backend.wait_ready(READY_TIMEOUT_S):
+            self.report(None, None, "connect", False, "robot backend is not available")
+            return False, "robot backend (move_group / DRL services) is not available", []
+        if self.scene is not None:
+            if not self.scene.wait_ready(READY_TIMEOUT_S):
+                return False, "planning scene services are not available", []
+            ok, msg = self.scene.reset()
+            self.report(None, None, "scene_reset", ok, msg)
+            if not ok:
+                return False, f"scene reset failed: {msg}", []
+        self.backend.reset_start()
+
+        results = []
+        for item in plan.items:
+            record = {"sequence": item.sequence, "item_id": item.item_id, "ok": False, "steps": []}
+            results.append(record)
+            states[item.item_id] = "active"
+            self.publish_markers(plan.items, states)
+            ok, message = self.pack_item(item, record)
+            record["ok"] = ok
+            states[item.item_id] = "ok" if ok else "failed"
+            self.publish_markers(plan.items, states)
+            if not ok:
+                return False, f"stopped at #{item.sequence} {item.item_id}: {message}", results
+        mode = "planned (dry run)" if self.dry_run else "packed"
+        self.report(None, None, "done", True, f"{len(results)} items {mode}")
+        return True, f"{len(results)} items {mode}", results
+
+    # ------------------------------------------------------------ 상품 하나
+
+    def step(self, record, item, name, call):
+        start = time.monotonic()
+        ok, message = call()
+        self.report(record, item, name, ok, f"{message} ({time.monotonic() - start:.2f} s)")
+        if isinstance(self.backend, MoveItBackend) and name.startswith("move") and ok:
+            self.trajectories.append(self.backend.last_trajectory)
+        if not ok:
+            raise StepFailed(f"{name}: {message}")
+
+    def pack_item(self, item, record):
+        above, place = g.place_targets(item, self.cfg)
+        self.trajectories = []
+        moved_down = False  # place 쪽으로 내려간 뒤 그리퍼를 열기 전
+        try:
+            self.step(record, item, "pick", lambda: self.pick_item(item.item_id))
+            if self.scene is not None:
+                self.step(record, item, "attach", lambda: self.scene.attach_item(item))
+            self.step(record, item, "move_above", lambda: self.backend.move_free(above.position, above.quat_xyzw))
+            moved_down = True
+            self.step(record, item, "move_place", lambda: self.backend.move_linear(place.position, place.quat_xyzw))
+            self.step(record, item, "open_gripper", self.open_gripper)
+            moved_down = False  # 놓았으므로 실패해도 그리퍼는 이미 열림
+            if self.scene is not None:
+                self.step(record, item, "detach", lambda: self.scene.place_item(item))
+            self.step(record, item, "retreat", lambda: self.backend.move_linear(above.position, above.quat_xyzw))
+            return True, ""
+        except StepFailed as e:  # 각 동작은 끝난 뒤에만 결과가 오므로 여기서는 이미 멈춘 상태
+            if moved_down:  # place로 내려가는 중·후 실패: 그리퍼를 연 적 없이 above로 올라옵니다
+                ok, msg = self.backend.move_linear(above.position, above.quat_xyzw)
+                self.report(record, item, "recover_above", ok, msg)
+            return False, str(e)
+        finally:
+            self.publish_trajectories()
+
+    def publish_trajectories(self):
+        if not self.trajectories or not isinstance(self.backend, MoveItBackend):
+            return
+        msg = DisplayTrajectory(trajectory=[t for t in self.trajectories if t is not None])
+        self.display_pub.publish(msg)
+
+    def pick_item(self, item_id):
+        """TODO: /get_grasp_positions(vision_project/detection.py)와 vision_project/pick.py의 집기 로직을 연결.
+        지금은 이미 잡은 상태라고 가정합니다."""
+        return True, "stub: assumed already grasped"
+
+    def open_gripper(self):
+        if self.dry_run:
+            return True, "skipped (dry run)"
+        return self.gripper.open()
+
+
+def main():
+    rclpy.init()
+    node = PackingExecutor()
+    executor = MultiThreadedExecutor(num_threads=4)
+    executor.add_node(node)
+    try:
+        executor.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        node.backend.stop()
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()
