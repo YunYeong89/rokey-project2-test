@@ -9,7 +9,8 @@ MoveIt 2로 충돌을 피해 경로를 계획하며, MoveIt을 쓸 수 없을 �
 ```
 packing_motion/
 ├── config/packing.yaml        모든 수치 (봉투 위치·크기, 그리퍼, 속도, backend, dry_run)
-├── launch/executor.launch.py
+├── launch/executor.launch.py, view.launch.py (packing 전용 RViz)
+├── rviz/packing.rviz
 ├── packing_motion/
 │   ├── geometry.py            ROS 없음: 계획 읽기 → 목표 TCP 자세, 충돌 상자, posx 변환, validate_plan
 │   ├── scene.py               Planning Scene: 봉투 바닥·벽, 그리퍼 상자, held_* attach/detach, placed_*
@@ -111,7 +112,9 @@ ros2 launch packing_motion executor.launch.py config:=/path/to/packing.yaml back
 ```
 
 - 인자를 비우면 config 파일 값을 쓴다.
-- RViz(bringup이 띄움)에서 Add → By topic → `/packing_markers`를 추가한다.
+- 화면은 `ros2 launch packing_motion view.launch.py`(packing 전용 RViz)로 본다.
+  - bringup이 띄우는 RViz는 `name:=dsr01`이어도 네임스페이스가 빈 설정을 써서 `/dsr01`의 Planning Scene·계획 경로가 보이지 않는다 (doosan-robot2 start.launch.py가 임시 설정 대신 원본을 넘김).
+  - 이 창에는 로봇·봉투·잡은/놓은 상품(PlanningScene), 계획 경로, `/packing_markers`가 들어 있다.
   - 봉투(흰 선), allowed_region(파란 선), 상품 상자(번호 라벨)가 보인다. 상자 색은 회색 = 계획, 노랑 = 진행 중, 초록 = 완료, 빨강 = 실패다.
   - above/place TCP 축은 빨강 x, 초록 y, 파랑 z(접근 방향)다.
 - dry_run 궤적은 MotionPlanning 디스플레이의 계획 경로(`/dsr01/display_planned_path`)로도 보인다.

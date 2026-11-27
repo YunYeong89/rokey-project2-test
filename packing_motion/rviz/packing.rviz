@@ -1,0 +1,94 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+    Tree Height: 500
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Cell Size: 0.1
+      Plane Cell Count: 20
+      Color: 160; 160; 164
+      Alpha: 0.4
+      Reference Frame: <Fixed Frame>
+      Enabled: true
+      Value: true
+    - Class: moveit_rviz_plugin/PlanningScene
+      Name: PlanningScene (robot + bag + items)
+      Enabled: true
+      Move Group Namespace: /dsr01
+      Planning Scene Topic: /dsr01/monitored_planning_scene
+      Robot Description: robot_description
+      Scene Geometry:
+        Scene Alpha: 0.6
+        Scene Color: 50; 230; 50
+        Show Scene Geometry: true
+      Scene Robot:
+        Attached Body Color: 230; 120; 30
+        Robot Alpha: 1
+        Show Robot Visual: true
+        Show Robot Collision: false
+      Value: true
+    - Class: moveit_rviz_plugin/Trajectory
+      Name: Planned path
+      Enabled: true
+      Robot Description: robot_description
+      Trajectory Topic: /dsr01/display_planned_path
+      Loop Animation: false
+      Robot Alpha: 0.35
+      Robot Color: 150; 50; 150
+      Show Robot Visual: true
+      Show Trail: false
+      State Display Time: 0.05 s
+      Interrupt Display: true
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Packing plan (/packing_markers)
+      Enabled: true
+      Namespaces: {}
+      Topic:
+        Depth: 100
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /packing_markers
+      Value: true
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: base_link
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/FocusCamera
+    - Class: rviz_default_plugins/Measure
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.8
+      Focal Point:
+        X: 0.42
+        Y: 0.0
+        Z: 0.2
+      Pitch: 0.55
+      Yaw: 3.6
+      Target Frame: <Fixed Frame>
+      Value: Orbit (rviz)
+    Saved: ~
+Window Geometry:
+  Height: 900
+  Width: 1400
+  X: 60
+  Y: 60
+  Hide Left Dock: false
+  Hide Right Dock: true
