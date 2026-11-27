@@ -14,14 +14,14 @@ bag:
   # IK가 풀리는 위치 (x 400이면 봉투 안쪽 끝 above에서 M0609 팔 길이를 넘음). 실제 봉투 위치로 바꾸세요.
   origin_base_mm: [300.0, -120.0, 20.0]
   yaw_deg: 0.0                  # 봉투 x축과 base x축 사이 각도 (base z축 기준, 반시계 +)
-  inner_mm: [320.0, 260.0, 250.0]  # 봉투 용기 안쪽 [x, y, z] (packing_planning/data/container_config.json)
+  inner_mm: [200.0, 200.0, 200.0]  # [실측] 봉투 안쪽 [x, y, z] (사용자 지정 200x200x200, 이전 container_config.json 320x260x250)
   wall_clearance_mm: 10.0       # 안쪽 벽 ~ allowed_region 사이 여유 (원점 = 안쪽 모서리 + 이 값만큼 x, y)
   wall_thickness_mm: 5.0        # 벽·바닥 충돌 상자 두께
   # 계획 좌표가 들어가야 하는 영역 (봉투 좌표, 원점 = allowed_region 모서리, LLM 입력의 allowed_region_mm와 같게)
   allowed_region_mm:
-    x: [0.0, 300.0]
-    y: [0.0, 240.0]
-    z: [0.0, 200.0]
+    x: [0.0, 180.0]              # 안쪽 200 - 벽 여유 10 x 2
+    y: [0.0, 180.0]
+    z: [0.0, 180.0]              # 봉투 높이 200 - 20 (쌓은 상품 윗면 한도)
   region_tolerance_mm: 1.0      # 영역 검사 허용 오차 (LLM 정수 반올림)
 
 grip:

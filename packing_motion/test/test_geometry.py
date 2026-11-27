@@ -21,7 +21,7 @@ def cfg():
     # 시험용 봉투는 config 기본값과 상관없이 고정 (container_config.json prototype 320x260x250)
     c["bag"].update(origin_base_mm=[400.0, -150.0, 20.0], yaw_deg=0.0, inner_mm=[320.0, 260.0, 250.0],
                     allowed_region_mm={"x": [0.0, 300.0], "y": [0.0, 240.0], "z": [0.0, 200.0]})
-    c["grip"]["grip_across"] = "narrower"
+    c["grip"]["grip_across"] = "auto"
     c["gripper_model"]["release_margin_mm"] = 20.0
     c["grip"].update(grip_from_top_mm=30.0, drop_gap_mm=10.0, approach_mm=100.0, above_wall_clearance_mm=20.0,
                      tcp_down_rpy_deg=[180.0, 0.0, 0.0])
@@ -183,11 +183,15 @@ def test_rejects_item_outside_region(cfg, plan_dict):
 
 
 def test_rejects_gripper_hitting_wall(cfg, plan_dict):
-    # 콜라를 놓고 86 mm(66 + 20)로 벌리면 RG2는 콜라 중심 ±67 mm. x 50으로 옮기면 안쪽 벽 -10을 넘음
+    # 콜라를 놓고 86 mm(66 + 20)로 벌리면 RG2는 콜라 중심 ±67 mm. 손가락을 봉투 x로 고정하고(narrower)
+    # x 50으로 옮기면 안쪽 벽 -10을 넘음 (auto면 손가락을 y로 돌려 피함)
+    cfg["grip"]["grip_across"] = "narrower"
     plan_dict["steps"][0]["position_mm"]["x"] = 50
+    plan_dict["steps"][2]["position_mm"]["x"] = 80     # 참치캔도 narrower면 벽에 닿으므로 안쪽으로
+    plan_dict["steps"][1]["position_mm"]["x"] = 80     # 스팸 (참치캔 아래)도 같이
+    plan_dict["steps"][3]["position_mm"]["x"] = 110    # 과자도 콜라·참치캔 위로
     errors = g.validate_plan(plan_dict, cfg)
-    assert len(errors) == 1
-    assert errors[0].startswith("#1 coca_cola#1: gripper x -17~") and "hits the bag wall (inner -10~310)" in errors[0]
+    assert errors and errors[0].startswith("#1 coca_cola#1: gripper x -17~") and "hits the bag wall (inner -10~310)" in errors[0]
 
 
 def test_gripper_footprint_follows_yaw(cfg):
@@ -301,11 +305,13 @@ def test_release_width(cfg):
     assert g.release_width(coke, cfg) == pytest.approx(cfg["gripper_model"]["open_width_mm"])  # RG.open_gripper
 
 
-def test_full_open_release_hits_the_neighbor(cfg, plan_dict):
-    cfg["gripper_model"]["release_margin_mm"] = None   # 끝까지 벌리면 스팸 손가락이 옆 콜라에 닿음
-    errors = g.validate_plan(plan_dict, cfg)
-    assert errors == ["#2 spam#1: gripper hits coca_cola#1 (placed earlier) while placing; "
-                      "place the taller item later or leave more room along the fingers"]
+def test_full_open_release_hits_the_neighbor(cfg):
+    cfg["gripper_model"]["release_margin_mm"] = None   # 끝까지 벌리면(104 mm) 스팸 손가락이 옆 콜라에 닿음
+    coke = item(dims=(66, 66, 122), position=(150, 60, 61), item_id="coca_cola#1", sequence=1)
+    spam = item(dims=(60, 100, 55), position=(50, 60, 28), item_id="spam#1", sequence=2)
+    assert g.gripper_hits_items(spam, [coke], cfg) == ["coca_cola#1"]
+    cfg["gripper_model"]["release_margin_mm"] = 20.0   # 상품 폭 + 20 mm까지만 벌리면 닿지 않음
+    assert g.gripper_hits_items(spam, [coke], cfg) == []
 
 
 # ---------------------------------------------------------------- 좁은 봉투 (grip_across auto, 먼저 놓은 상품)

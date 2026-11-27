@@ -140,36 +140,36 @@
       "sequence": 1,
       "item_id": "coca_cola#1",
       "position_mm": {
-        "x": 70,
-        "y": 45,
+        "x": 145,
+        "y": 95,
         "z": 61
       },
       "orientation": "upright",
       "yaw_deg": 0,
       "layer": 1,
       "supported_by": [],
-      "reason": "무거운 캔을 먼저 왼쪽 앞 바닥에 (그리퍼 몸통 ±60 mm가 벽에 닿지 않게)"
+      "reason": "가장 무거운 캔을 먼저 오른쪽 바닥에 (손가락은 앞뒤로)"
     },
     {
       "sequence": 2,
       "item_id": "spam#1",
       "position_mm": {
-        "x": 175,
-        "y": 70,
+        "x": 50,
+        "y": 95,
         "z": 28
       },
       "orientation": "upright",
-      "yaw_deg": 90,
+      "yaw_deg": 0,
       "layer": 1,
       "supported_by": [],
-      "reason": "단단한 상자를 바닥 중앙에 세로로(yaw 90)"
+      "reason": "단단한 상자를 왼쪽 바닥에"
     },
     {
       "sequence": 3,
       "item_id": "tuna_can#1",
       "position_mm": {
-        "x": 175,
-        "y": 70,
+        "x": 50,
+        "y": 95,
         "z": 75
       },
       "orientation": "upright",
@@ -184,18 +184,22 @@
       "sequence": 4,
       "item_id": "jjolbyeong#1",
       "position_mm": {
-        "x": 70,
-        "y": 165,
-        "z": 28
+        "x": 100,
+        "y": 95,
+        "z": 150
       },
       "orientation": "flat",
-      "yaw_deg": 90,
-      "layer": 1,
-      "supported_by": [],
-      "reason": "취약한 봉지 과자를 마지막에 왼쪽 뒤 바닥 (yaw 90: 115 mm 쪽을 눌러 잡음)"
+      "yaw_deg": 0,
+      "layer": 3,
+      "supported_by": [
+        "coca_cola#1",
+        "tuna_can#1"
+      ],
+      "reason": "가볍고 취약한 봉지 과자를 맨 위에, 콜라(122 mm)와 참치캔(95 mm)에 걸쳐 올림"
     }
   ],
   "assumptions": [
-    "packing_motion 시험용 예시 계획 (LLM 출력 아님). 치수는 packing_planning/data/product_properties.json 근사값."
+    "packing_motion 시험용 예시 계획 (LLM 출력 아님). 봉투 200x200x200 mm. 치수는 packing_planning/data/product_properties.json 근사값.",
+    "쫄병스낵은 높이가 다른 콜라(122 mm)와 참치캔(95 mm) 위에 걸쳐 놓이며, 봉지가 휘어 맞는다고 가정한다 (지지 면적·높이 차는 검사하지 않음)."
   ]
 }

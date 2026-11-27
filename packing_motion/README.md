@@ -23,7 +23,7 @@ packing_motion/
 │   ├── executor_node.py       /execute_packing_plan, /packing_status
 │   ├── markers.py             /packing_markers: 봉투, RG2, 상품 메시, 목표 자세
 │   └── send_plan.py           CLI: 계획 파일 → 서비스 호출
-└── test/ test_geometry.py, test_item_shapes.py, data/example_plan.json (상품 4개, 2층 1개)
+└── test/ test_geometry.py, test_item_shapes.py, test_shelf.py, data/example_plan.json (상품 4개, 3층까지 쌓음)
 ```
 
 ## 동작
@@ -203,7 +203,11 @@ ros2 service call /execute_packing_plan packing_motion_interfaces/srv/ExecutePac
 cd packing_motion && python3 -m pytest test   # ROS 없이 64개 (geometry, RG2 모델, 상품 모양·메시, 선반)
 ```
 
-가상 로봇(M0609 에뮬레이터)에서 예시 계획(콜라, 스팸, 스팸 위 2층 참치캔, 쫄병스낵)을 시험한 결과:
+현재 예시 계획(봉투 200×200×200): 콜라(오른쪽 바닥) → 스팸(왼쪽 바닥) → 스팸 위 참치캔 → 콜라와 참치캔 위에 걸친 쫄병스낵.
+나중에 넣는 상품의 손가락이 먼저 넣은 상품 위로 지나가도록 순서를 정했고, 가상 로봇에서 선반 집기부터 담기까지 4개 모두 성공했다.
+- 100×200×200 봉투에서는 RG2를 위에서 넣는 방식으로 4개가 들어가지 않았다. 과자 폭(115 mm)이 봉투보다 넓고, 손가락(벌리면 약 150 mm)이 옆 상품에 걸린다.
+
+아래 표는 이전 봉투(320×260×250)에서의 시험 결과다:
 
 | 시험 | 결과 |
 |---|---|
