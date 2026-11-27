@@ -8,31 +8,38 @@ MoveIt 2로 충돌을 피해 경로를 계획하며, MoveIt을 쓸 수 없을 �
 
 ```
 packing_motion/
-├── config/packing.yaml        모든 수치 (봉투 위치·크기, 그리퍼, 속도, backend, dry_run)
+├── config/packing.yaml        모든 수치 (봉투, 그리퍼 모델, 상품 모양·색, 속도, backend, dry_run)
 ├── launch/executor.launch.py, view.launch.py (packing 전용 RViz)
 ├── rviz/packing.rviz
+├── meshes/                    rg2/ (onrobot-ros2, MIT), items/ (생성), README.md (출처·라이선스)
 ├── packing_motion/
-│   ├── geometry.py            ROS 없음: 계획 읽기 → 목표 TCP 자세, 충돌 상자, posx 변환, validate_plan
-│   ├── scene.py               Planning Scene: 봉투 바닥·벽, 그리퍼 상자, held_* attach/detach, placed_*
+│   ├── geometry.py            ROS 없음: 계획 읽기 → 목표 자세, 잡는 폭, 그리퍼-벽 검사, posx 변환, validate_plan
+│   ├── gripper.py             ROS 없음: RG2 모델 (폭 ↔ 관절각, 부품 자세, 손가락 끝, 장착)
+│   ├── item_shapes.py         ROS 없음: 상품 → 화면 모양·색, 충돌용 CYLINDER/BOX
+│   ├── item_meshes.py         ROS 없음: 상품 메시 생성기 (make_item_meshes)
+│   ├── scene.py               Planning Scene: 봉투, RG2 메시 attach, held_* attach/detach, placed_*
 │   ├── backends.py            MoveItBackend / DrlBackend (같은 인터페이스), RG2·mock 그리퍼
 │   ├── executor_node.py       /execute_packing_plan, /packing_status
-│   ├── markers.py             /packing_markers (MarkerArray)
+│   ├── markers.py             /packing_markers: 봉투, RG2, 상품 메시, 목표 자세
 │   └── send_plan.py           CLI: 계획 파일 → 서비스 호출
-└── test/test_geometry.py, test/data/example_plan.json (상품 4개, 2층 1개)
+└── test/ test_geometry.py, test_item_shapes.py, data/example_plan.json (상품 4개, 2층 1개)
 ```
 
 ## 동작
 
 상품을 `sequence` 순서대로 하나씩 처리한다.
 
-1. `pick_item(item_id)`: **지금은 stub**이라 이미 잡은 상태라고 가정한다. TODO로 `/get_grasp_positions`와 `vision_project/pick.py`의 집기 로직을 연결해야 한다.
-2. 잡은 상품 상자를 `link_6`에 attach 한다 (`held_<item_id>`).
+1. `pick_item(item, closed_width)`: **지금은 stub**이라 이미 잡은 상태라고 가정한다. TODO로 `/get_grasp_positions`와 `vision_project/pick.py`의 집기 로직을 연결하고, RG2 명령 폭으로 `closed_width`를 써야 한다.
+2. 그리퍼 모양을 닫힌 폭으로 바꾸고(`gripper_closed`), 잡은 상품을 `link_6`에 attach 한다 (`held_<item_id>`).
+   - 실제 그리퍼가 연결돼 있으면 `RG.get_width` 측정값으로 모양을 바꾼다.
 3. **above**로 `move_free` 한다.
    - 목표는 직전 관절값에 가장 가까운 충돌 없는 IK 해이고, OMPL로 계획한다.
    - IK가 실패하면 자세 목표로 계획하는데, 이 경우 OMPL이 해를 무작위로 골라 팔 자세가 크게 바뀔 수 있다.
 4. **place**로 `move_linear` 한다. Cartesian path로 계획하며, 계획된 비율이 0.95 미만이면 실패로 처리한다.
-5. 그리퍼를 연다 (`RG.open_gripper`). 동작이 끝날 때까지 기다리고, 안전 회로가 작동하거나 시간이 초과되면 실패로 처리한다.
-6. detach 하고, 그 자리에 `placed_<item_id>` 충돌 상자를 추가한다.
+5. 그리퍼를 연다. `release_margin_mm`이 null이면 `RG.open_gripper`, 숫자면 `RG.move_gripper(상품 폭 + margin)`이다.
+   - 동작이 끝날 때까지 기다리고, 안전 회로가 작동하거나 시간이 초과되면 실패로 처리한다.
+   - 그리퍼 모양을 열린 폭으로 바꾼다 (`gripper_open`).
+6. detach 하고, 그 자리에 `placed_<item_id>` 충돌 모양을 추가한다.
 7. **above**로 `move_linear` 한다.
 
 목표 자세 계산 (봉투 좌표 → base 좌표: `origin + Rz(bag_yaw)·p`):
@@ -40,8 +47,29 @@ packing_motion/
 - above = place + max(`approach_mm`, 잡은 상품 바닥이 봉투 벽 윗면 + `above_wall_clearance_mm` 위에 오는 높이)
   - 설계 초안의 `above = place + approach`에서 바꾼 부분이다. above가 벽보다 낮으면 자유 이동이 벽 사이로 들어가야 해서 가상 로봇에서 계획이 실패했다.
   - 그래서 봉투 안으로는 항상 직선 이동으로만 들어간다.
-- 자세 = `Rz(bag_yaw + yaw_deg) · tcp_down_rpy_deg`
-- MoveIt은 `link_6`(플랜지)로 계획하므로 `tcp_offset_mm`(플랜지 → 손가락 끝)를 빼서 바꾼다. 가상 로봇에서 `link_6`의 위치·축이 두산 posx(TCP 미설정)와 같은 것을 확인했다 (오차 0.5 mm 이내).
+- 자세 = `Rz(bag_yaw + yaw_deg + grip_yaw) · tcp_down_rpy_deg`
+  - `grip.grip_across: narrower`(기본)이면 상품의 좁은 수평 방향을 잡도록 depth < width일 때 `grip_yaw = 90`이다.
+  - `width`면 설계 초안대로 `grip_yaw = 0`이다.
+  - LLM 프롬프트는 `grip_axis: x`(손가락은 항상 봉투 x)로 여유를 잡지만, 설계 초안의 자세 규칙도 yaw 90 상품에서는 이 가정과 달랐다.
+- **손가락 끝 보정**: RG2는 평행 링크라 벌림 폭에 따라 손가락 끝 높이가 바뀐다 (104 mm → 10 mm로 닫으면 약 43 mm 내려감).
+  - `place_targets`는 손가락 끝 목표이다.
+  - `motion_targets`는 그 상품을 잡은 폭에서 손가락 끝이 목표에 오도록 `link_6`를 정한 뒤, 그 `link_6`의 컨트롤러 TCP(`tcp_offset_mm`) 자세를 로봇에 보낸다. MoveIt은 다시 `link_6`로 바꾸고, DRL은 그대로 posx로 쓴다.
+  - 가상 로봇에서 `link_6`의 위치·축이 두산 posx(TCP 미설정)와 같은 것을 확인했다 (오차 0.5 mm 이내).
+
+### RG2 그리퍼 모델
+- 메시와 관절 구조는 onrobot-ros2(MIT)를 따른다. 출처와 라이선스는 `meshes/README.md`에 정리했다.
+- doosan-robot2 URDF는 고치지 않는다. Planning Scene에 `rg2_gripper`(충돌 메시 7개)를 `link_6`에 attached object로 붙이고, 화면은 `/packing_markers`의 RG2 메시(link_6 기준, `frame_locked`)로 그린다.
+- 벌림 폭 → 관절각 → 부품 자세를 계산한다. 집기 전·놓은 뒤에는 `open_width_mm`, 잡은 뒤에는 `closed_width`(= 상품 폭 − squeeze, RG2 명령 폭과 같음) 모양이다.
+- 장착: `gripper_model.mount_rpy_deg`, `mount_offset_mm`. `tcp_reference_width_mm`에서 손가락 끝이 `grip.tcp_offset_mm`과 0.5 mm 넘게 다르면 시작할 때 오류를 낸다. `mount_offset_mm: auto`로 두면 tcp_offset_mm에 맞춰 계산한다.
+- 손가락이 잡은 상품에 닿아 있어도 같은 `link_6`에 붙은 물체끼리라 MoveIt이 충돌로 보지 않는다 (가상 로봇에서 확인).
+
+### 상품 모양
+- 화면(`/packing_markers`)은 `meshes/items/<style>.stl`을 상품 치수에 맞게 늘려 그리고, 상품별 색을 쓴다.
+  - 모양은 config `items.products[상품 id]` → `items.shapes[계획 shape]` → 직육면체 순서로 고른다.
+  - 상태별로 다르게 그린다: 계획 = 반투명, 잡은 상품 = 손가락 사이에서 로봇을 따라감, 놓은 상품 = 불투명, 실패 = 빨강.
+- 충돌 검사(Planning Scene)는 원통 상품 = CYLINDER, 나머지 = 외접 BOX로 단순하게 쓴다.
+  - 눌러 잡은 봉지는 놓은 뒤 손가락 간격 − 2 mm로 상자 폭을 줄인다. 실제 봉지 폭 그대로 두면 열린 손가락이 상자 안에 박혀 빠져나오는 경로를 못 찾는다.
+- 계획 검사(영역, 지지 순서 등)는 그대로 외접 직육면체 기준이다.
 
 ### 실패 처리
 - 한 단계라도 실패하면 그 상품에서 멈추고 실패를 보고한다. 이후 상품은 실행하지 않는다.
@@ -55,8 +83,10 @@ packing_motion/
 - `supported_by` 상품이 먼저 담기는지, 2층 이상인데 `supported_by`가 비어 있지 않은지
 - 외접 상자가 `allowed_region_mm` 안에 있는지
 - 상품 높이가 `grip_from_top_mm`보다 큰지
-- **place 순간 그리퍼 몸통 상자가 봉투 벽 안에 들어가는지**
-  - LLM 프롬프트의 `gripper_clearance_mm`(10 mm)은 상품 사이 여유일 뿐, 그리퍼 몸통(기본 120 mm 폭)이 벽에 닿는지는 보지 않는다.
+- **잡는 폭이 RG2 최대 벌림(메시 기준 104 mm) 안인지**
+  - deformable 상품(봉지)은 `deformable_squeeze_mm`(기본 15 mm, 실측 전 가정)까지 눌러 잡을 수 있다고 본다.
+- **place 순간 RG2 충돌 메시 전체가 봉투 벽 안에 들어가는지** (잡은 폭과 놓을 때 벌린 폭 둘 다)
+  - LLM 프롬프트의 `gripper_clearance_mm`(10 mm)은 상품 사이 여유일 뿐, 그리퍼가 벽에 닿는지는 보지 않는다.
   - 저장된 v2 실험 3 계획도 이 검사와 영역 검사에서 거부된다.
 
 ### 계획 JSON
@@ -147,15 +177,16 @@ ros2 service call /execute_packing_plan packing_motion_interfaces/srv/ExecutePac
 
 실제 손가락 방향은 저속 수동 이동으로 한 번 확인한다.
 
-### 그리퍼 치수 `tcp_offset_mm`, `gripper_box_mm`, `gripper_offset_mm`
-- 셋 다 실측 전 값이다.
-- 상자는 그리퍼 몸통만 덮도록 손가락 끝 50 mm를 비워 두었다. 손가락이 잡은 상품과 겹쳐 충돌로 잡히는 것을 피하기 위해서다.
-- 실측 후 dry_run으로 다시 확인한다.
+### 그리퍼 장착 `gripper_model.mount_offset_mm`, `grip.tcp_offset_mm`, `tcp_reference_width_mm`
+- 기본값은 RG2를 플랜지에 바로 붙였을 때(오프셋 0)이다. 이때 60 mm 벌림에서 손가락 끝은 223.5 mm이다.
+- 툴 체인저나 브래킷이 있으면 그 두께를 `mount_offset_mm` z에 넣는다. 컨트롤러 TCP를 잰 벌림 폭은 `tcp_reference_width_mm`, 그때의 손가락 끝은 `tcp_offset_mm`에 넣는다.
+- 둘이 맞지 않으면 시작할 때 오류 메시지에 맞는 값이 나온다.
+- 실물 RG2의 `get_width`가 메시 간격(손가락 안쪽 면)과 같은 기준인지는 확인하지 못했다. onrobot-ros2 공식 폭과는 8.7 mm 차이가 나므로, 잡은 상품 폭과 비교해 확인한다.
 
 ## 시험
 
 ```bash
-cd packing_motion && python3 -m pytest test/test_geometry.py   # ROS 없이 30개
+cd packing_motion && python3 -m pytest test   # ROS 없이 58개 (geometry, RG2 모델, 상품 모양·메시)
 ```
 
 가상 로봇(M0609 에뮬레이터)에서 예시 계획(콜라, 스팸, 스팸 위 2층 참치캔, 쫄병스낵)을 시험한 결과:
@@ -173,7 +204,7 @@ cd packing_motion && python3 -m pytest test/test_geometry.py   # ROS 없이 30�
 
 1. 주변을 비우고, **비상정지 버튼을 손에 쥔 사람**을 한 명 둔다. 로봇 작업 반경에 사람이 없게 한다.
 2. 보정값을 적용한다.
-   - `bag.origin_base_mm`, `bag.yaw_deg`, `grip.tcp_offset_mm`, 그리퍼 상자를 실측값으로 바꾼다.
+   - `bag.origin_base_mm`, `bag.yaw_deg`, `grip.tcp_offset_mm`, `gripper_model.mount_offset_mm`, `deformable_squeeze_mm`를 실측값으로 바꾼다.
    - 컨트롤러 TCP를 설정한다.
 3. `motion.velocity_scale`, `motion.acceleration_scale`을 **0.1**로 낮춘다 (DRL이면 `drl.velocity_mm_s`도 낮춘다).
 4. `dry_run:=true`로 먼저 보내고, RViz에서 확인한다.

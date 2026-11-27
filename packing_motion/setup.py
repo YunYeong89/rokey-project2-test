@@ -15,6 +15,11 @@ setup(
         (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
         (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
         (os.path.join('share', package_name, 'rviz'), glob('rviz/*.rviz')),
+        (os.path.join('share', package_name, 'meshes'), glob('meshes/README.md')),
+        (os.path.join('share', package_name, 'meshes', 'rg2'), glob('meshes/rg2/LICENSE') + glob('meshes/rg2/SHA256SUMS')),
+        (os.path.join('share', package_name, 'meshes', 'rg2', 'visual'), glob('meshes/rg2/visual/*.stl')),
+        (os.path.join('share', package_name, 'meshes', 'rg2', 'collision'), glob('meshes/rg2/collision/*.stl')),
+        (os.path.join('share', package_name, 'meshes', 'items'), glob('meshes/items/*.stl')),
         (os.path.join('share', package_name, 'test', 'data'), glob('test/data/*.json')),
     ],
     install_requires=['setuptools'],
@@ -28,6 +33,7 @@ setup(
         'console_scripts': [
             'executor_node = packing_motion.executor_node:main',
             'send_plan = packing_motion.send_plan:main',
+            'make_item_meshes = packing_motion.item_meshes:main',
         ],
     },
 )

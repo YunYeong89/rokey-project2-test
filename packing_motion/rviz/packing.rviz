@@ -16,22 +16,37 @@ Visualization Manager:
       Reference Frame: <Fixed Frame>
       Enabled: true
       Value: true
-    - Class: moveit_rviz_plugin/PlanningScene
-      Name: PlanningScene (robot + bag + items)
+    - Class: rviz_default_plugins/RobotModel
+      Name: Robot
       Enabled: true
+      Alpha: 1
+      Description Source: Topic
+      Description Topic:
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /dsr01/robot_description
+      TF Prefix: ""
+      Visual Enabled: true
+      Collision Enabled: false
+      Value: true
+    - Class: moveit_rviz_plugin/PlanningScene
+      Name: Collision shapes (Planning Scene)
+      Enabled: false
       Move Group Namespace: /dsr01
       Planning Scene Topic: /dsr01/monitored_planning_scene
       Robot Description: robot_description
       Scene Geometry:
-        Scene Alpha: 0.6
+        Scene Alpha: 0.5
         Scene Color: 50; 230; 50
         Show Scene Geometry: true
       Scene Robot:
         Attached Body Color: 230; 120; 30
-        Robot Alpha: 1
+        Robot Alpha: 0.6
         Show Robot Visual: true
         Show Robot Collision: false
-      Value: true
+      Value: false
     - Class: moveit_rviz_plugin/Trajectory
       Name: Planned path
       Enabled: true
@@ -46,7 +61,7 @@ Visualization Manager:
       Interrupt Display: true
       Value: true
     - Class: rviz_default_plugins/MarkerArray
-      Name: Packing plan (/packing_markers)
+      Name: Gripper + items (/packing_markers)
       Enabled: true
       Namespaces: {}
       Topic:

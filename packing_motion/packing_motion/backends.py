@@ -341,7 +341,7 @@ def make_backend(node, cfg, dry_run, callback_group=None):
 # ---------------------------------------------------------------- 그리퍼
 
 class MockGripper:
-    """Modbus 없이 대기만 합니다 (가상 로봇용)."""
+    """Modbus 없이 대기만 합니다 (가상 로봇용). width()는 측정값이 없으므로 None (명령 폭을 씀)."""
 
     def __init__(self, cfg, logger):
         self.delay, self.logger = cfg["gripper"]["mock_delay_s"], logger
@@ -350,6 +350,14 @@ class MockGripper:
         time.sleep(self.delay)
         self.logger.info("[mock gripper] opened")
         return True, "mock gripper opened"
+
+    def move(self, width_mm):
+        time.sleep(self.delay)
+        self.logger.info(f"[mock gripper] moved to {width_mm:.1f} mm")
+        return True, f"mock gripper moved to {width_mm:.1f} mm"
+
+    def width(self):
+        return None
 
 
 class RgGripper:
@@ -381,6 +389,20 @@ class RgGripper:
             return self.wait()
         except Exception as e:  # ConnectionError 등
             return False, f"gripper open failed: {e}"
+
+    def move(self, width_mm):
+        try:
+            self.rg.move_gripper(int(round(width_mm * 10)), force_val=int(self.cfg["open_force"]))  # 0.1 mm 단위
+            return self.wait()
+        except Exception as e:
+            return False, f"gripper move failed: {e}"
+
+    def width(self):
+        """RG.get_width 측정 폭 (mm). 읽지 못하면 None."""
+        try:
+            return float(self.rg.get_width())
+        except Exception:
+            return None
 
 
 def make_gripper(cfg, logger):

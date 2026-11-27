@@ -60,6 +60,8 @@ class PackingExecutor(Node):
         self.display_pub = self.create_publisher(DisplayTrajectory, f"/{ns}/display_planned_path" if ns
                                                  else "/display_planned_path", 1)
         self.busy = threading.Lock()
+        self.items, self.states, self.gripper_width = [], {}, self.cfg["gripper_model"]["open_width_mm"]
+        self.trajectories = []
         self.create_service(ExecutePackingPlan, "/execute_packing_plan", self.on_execute, callback_group=group)
         self.get_logger().info(
             f"packing_executor ready: backend={self.cfg['backend']} dry_run={self.dry_run} "
@@ -79,8 +81,23 @@ class PackingExecutor(Node):
         else:
             self.get_logger().error(text)
 
-    def publish_markers(self, items, states):
-        self.marker_pub.publish(build_markers(items, self.cfg, self.get_clock().now().to_msg(), states))
+    def publish_markers(self):
+        self.marker_pub.publish(build_markers(self.items, self.cfg, self.get_clock().now().to_msg(), self.states,
+                                              self.gripper_width))
+
+    def set_gripper_shape(self, width_mm):
+        """그리퍼 모양(Planning Scene + 화면)을 width_mm 벌림으로 바꿉니다."""
+        self.gripper_width = width_mm
+        ok, msg = self.scene.set_gripper_width(width_mm) if self.scene is not None else (True, "")
+        self.publish_markers()
+        return ok, f"{width_mm:.1f} mm {msg}".strip()
+
+    def gripper_width_after(self, commanded_mm):
+        """동작 후 그리퍼 폭: 실제 그리퍼가 연결돼 있으면 RG.get_width 측정값, 아니면 명령 폭."""
+        if self.gripper is None:
+            return commanded_mm
+        measured = self.gripper.width()
+        return commanded_mm if measured is None else measured
 
     # ------------------------------------------------------------ 서비스
 
@@ -112,15 +129,16 @@ class PackingExecutor(Node):
             return False, "plan rejected: " + "; ".join(errors), []
         self.report(None, None, "validate", True, f"{len(plan.items)} items")
 
-        states = {it.item_id: "planned" for it in plan.items}
-        self.publish_markers(plan.items, states)
+        self.items, self.states = plan.items, {it.item_id: "planned" for it in plan.items}
+        self.gripper_width = self.cfg["gripper_model"]["open_width_mm"]
+        self.publish_markers()
         if not self.backend.wait_ready(READY_TIMEOUT_S):
             self.report(None, None, "connect", False, "robot backend is not available")
             return False, "robot backend (move_group / DRL services) is not available", []
         if self.scene is not None:
             if not self.scene.wait_ready(READY_TIMEOUT_S):
                 return False, "planning scene services are not available", []
-            ok, msg = self.scene.reset()
+            ok, msg = self.scene.reset(self.gripper_width)
             self.report(None, None, "scene_reset", ok, msg)
             if not ok:
                 return False, f"scene reset failed: {msg}", []
@@ -130,12 +148,11 @@ class PackingExecutor(Node):
         for item in plan.items:
             record = {"sequence": item.sequence, "item_id": item.item_id, "ok": False, "steps": []}
             results.append(record)
-            states[item.item_id] = "active"
-            self.publish_markers(plan.items, states)
             ok, message = self.pack_item(item, record)
             record["ok"] = ok
-            states[item.item_id] = "ok" if ok else "failed"
-            self.publish_markers(plan.items, states)
+            if not ok:
+                self.states[item.item_id] = "failed"
+            self.publish_markers()
             if not ok:
                 return False, f"stopped at #{item.sequence} {item.item_id}: {message}", results
         mode = "planned (dry run)" if self.dry_run else "packed"
@@ -154,20 +171,29 @@ class PackingExecutor(Node):
             raise StepFailed(f"{name}: {message}")
 
     def pack_item(self, item, record):
-        above, place = g.place_targets(item, self.cfg)
+        # 로봇에 보내는 목표 = 잡은 폭에서 손가락 끝이 계획 위치에 오도록 보정한 컨트롤러 TCP (geometry.motion_targets)
+        above, place = g.motion_targets(item, self.cfg)
+        closed, release = g.closed_width(item, self.cfg), g.release_width(item, self.cfg)
         self.trajectories = []
         moved_down = False  # place 쪽으로 내려간 뒤 그리퍼를 열기 전
         try:
-            self.step(record, item, "pick", lambda: self.pick_item(item.item_id))
+            self.step(record, item, "pick", lambda: self.pick_item(item, closed))
+            self.step(record, item, "gripper_closed",
+                      lambda: self.set_gripper_shape(self.gripper_width_after(closed)))
             if self.scene is not None:
                 self.step(record, item, "attach", lambda: self.scene.attach_item(item))
+            self.states[item.item_id] = "held"
+            self.publish_markers()
             self.step(record, item, "move_above", lambda: self.backend.move_free(above.position, above.quat_xyzw))
             moved_down = True
             self.step(record, item, "move_place", lambda: self.backend.move_linear(place.position, place.quat_xyzw))
-            self.step(record, item, "open_gripper", self.open_gripper)
+            self.step(record, item, "open_gripper", lambda: self.open_gripper(release))
             moved_down = False  # 놓았으므로 실패해도 그리퍼는 이미 열림
+            self.step(record, item, "gripper_open", lambda: self.set_gripper_shape(self.gripper_width_after(release)))
             if self.scene is not None:
                 self.step(record, item, "detach", lambda: self.scene.place_item(item))
+            self.states[item.item_id] = "placed"
+            self.publish_markers()
             self.step(record, item, "retreat", lambda: self.backend.move_linear(above.position, above.quat_xyzw))
             return True, ""
         except StepFailed as e:  # 각 동작은 끝난 뒤에만 결과가 오므로 여기서는 이미 멈춘 상태
@@ -184,15 +210,18 @@ class PackingExecutor(Node):
         msg = DisplayTrajectory(trajectory=[t for t in self.trajectories if t is not None])
         self.display_pub.publish(msg)
 
-    def pick_item(self, item_id):
-        """TODO: /get_grasp_positions(vision_project/detection.py)와 vision_project/pick.py의 집기 로직을 연결.
-        지금은 이미 잡은 상태라고 가정합니다."""
-        return True, "stub: assumed already grasped"
+    def pick_item(self, item, closed_width_mm):
+        """TODO: /get_grasp_positions(vision_project/detection.py)와 vision_project/pick.py의 집기 로직을 연결하고,
+        잡을 때 RG2 명령 폭으로 closed_width_mm(= 상품 폭 - squeeze)을 씁니다. 지금은 이미 잡은 상태라고 가정합니다."""
+        return True, f"stub: assumed already grasped at {closed_width_mm:.1f} mm"
 
-    def open_gripper(self):
+    def open_gripper(self, release_width_mm):
+        """놓기: release_margin_mm이 null이면 RG.open_gripper(최대), 아니면 RG.move_gripper(release_width_mm)."""
         if self.dry_run:
             return True, "skipped (dry run)"
-        return self.gripper.open()
+        if self.cfg["gripper_model"]["release_margin_mm"] is None:
+            return self.gripper.open()
+        return self.gripper.move(release_width_mm)
 
 
 def main():

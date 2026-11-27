@@ -1,17 +1,22 @@
-"""MoveIt Planning Scene 관리: 봉투 바닥·벽, 그리퍼 상자, 잡은 상품 붙이기/떼기, 놓은 상품.
+"""MoveIt Planning Scene 관리: 봉투 바닥·벽, RG2 그리퍼, 잡은 상품 붙이기/떼기, 놓은 상품.
 
 물체 이름
 - bag_floor, bag_wall_*: 봉투 용기 (world)
-- rg2_gripper: ee_link에 붙인 그리퍼 몸통 상자 (MoveIt 모델에 그리퍼가 없으므로)
-- held_<item_id>: 잡고 있는 상품 (ee_link에 붙임)
-- placed_<item_id>: 놓은 상품 (world)
+- rg2_gripper: ee_link(link_6)에 붙인 RG2 충돌 메시 7개 (몸통, 양쪽 outer/inner knuckle, inner finger).
+  doosan-robot2 URDF에 그리퍼가 없으므로 attached object로 붙이고, 벌림 폭이 바뀌면 같은 이름으로 다시 붙입니다.
+- held_<item_id>: 잡고 있는 상품 (ee_link에 붙임, 원통 상품은 CYLINDER, 나머지는 외접 BOX)
+- placed_<item_id>: 놓은 상품 (world, 같은 단순 모양)
+같은 링크에 붙은 물체끼리는 MoveIt이 충돌로 보지 않으므로, 손가락이 잡은 상품에 닿아 있어도 됩니다.
 """
 
 from moveit_msgs.msg import AttachedCollisionObject, CollisionObject, PlanningScene, PlanningSceneComponents
 from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene
-from shape_msgs.msg import SolidPrimitive
+from geometry_msgs.msg import Point
+from shape_msgs.msg import Mesh, MeshTriangle, SolidPrimitive
 
 from packing_motion import geometry as g
+from packing_motion.gripper import gripper_model
+from packing_motion.item_shapes import collision_shape
 from packing_motion.ros_util import pose_msg, wait_future
 
 BAG_PREFIX, HELD_PREFIX, PLACED_PREFIX = "bag_", "held_", "placed_"
@@ -32,6 +37,21 @@ def box_object(object_id, frame_id, size, position, quat, operation=CollisionObj
     return obj
 
 
+def shape_object(object_id, frame_id, kind, dimensions, position, quat):
+    """CYLINDER([height, radius]) 또는 BOX([x, y, z]) 물체."""
+    obj = box_object(object_id, frame_id, [1.0, 1.0, 1.0], position, quat)
+    kind_id = SolidPrimitive.CYLINDER if kind == "cylinder" else SolidPrimitive.BOX
+    obj.primitives = [SolidPrimitive(type=kind_id, dimensions=[float(v) for v in dimensions])]
+    return obj
+
+
+def mesh_msg(vertices, faces):
+    msg = Mesh()
+    msg.vertices = [Point(x=float(x), y=float(y), z=float(z)) for x, y, z in vertices]
+    msg.triangles = [MeshTriangle(vertex_indices=[int(a), int(b), int(c)]) for a, b, c in faces]
+    return msg
+
+
 class PlanningSceneManager:
     def __init__(self, node, cfg, callback_group=None):
         self.node, self.cfg = node, cfg
@@ -40,6 +60,8 @@ class PlanningSceneManager:
         self.base = cfg["robot"]["base_frame"]
         self.ee = cfg["robot"]["ee_link"]
         self.timeout = cfg["motion"]["action_timeout_s"]
+        self._meshes = {}           # 메시 이름 → shape_msgs/Mesh (한 번만 변환)
+        self.gripper_width = None
         self.apply_client = node.create_client(ApplyPlanningScene, f"{prefix}/apply_planning_scene",
                                                callback_group=callback_group)
         self.get_client = node.create_client(GetPlanningScene, f"{prefix}/get_planning_scene",
@@ -80,8 +102,8 @@ class PlanningSceneManager:
 
     # ------------------------------------------------------------ 실행 단위
 
-    def reset(self):
-        """이전 실행의 held_*, placed_*, 봉투, 그리퍼를 지우고 봉투·그리퍼를 다시 넣습니다."""
+    def reset(self, gripper_width_mm=None):
+        """이전 실행의 held_*, placed_*, 봉투, 그리퍼를 지우고 봉투·그리퍼(gripper_width_mm 벌림)를 다시 넣습니다."""
         world, attached = self.current_objects()
         ours = lambda name: name.startswith((BAG_PREFIX, HELD_PREFIX, PLACED_PREFIX)) or name == GRIPPER_ID
         detach = [self._attached(n, box_object(n, self.ee, None, None, None, CollisionObject.REMOVE))
@@ -97,24 +119,39 @@ class PlanningSceneManager:
             if not ok:
                 return False, msg
         ok, msg = self.add_bag()
-        return (self.attach_gripper() if ok else (ok, msg))
+        return (self.attach_gripper(gripper_width_mm) if ok else (ok, msg))
 
     def add_bag(self):
         boxes = [box_object(name, self.base, size, position, quat) for name, size, position, quat in g.bag_boxes(self.cfg)]
         return self.apply(world=boxes)
 
-    def attach_gripper(self):
-        grip = self.cfg["grip"]
-        size = [v / 1000.0 for v in grip["gripper_box_mm"]]
-        position = [v / 1000.0 for v in grip["gripper_offset_mm"]]
-        obj = box_object(GRIPPER_ID, self.ee, size, position, IDENTITY[1])
-        return self.apply(attached=[self._attached(GRIPPER_ID, obj)])
+    def gripper_object(self, width_mm):
+        """RG2 충돌 메시 7개를 width_mm 벌림 자세로 link_6에 붙이는 물체."""
+        model = gripper_model(self.cfg)
+        obj = CollisionObject(id=GRIPPER_ID, operation=CollisionObject.ADD)
+        obj.header.frame_id = self.ee
+        obj.pose = pose_msg(*IDENTITY)
+        for part, pose in model.part_poses(width_mm).items():
+            if model.mesh_name(part) not in self._meshes:
+                self._meshes[model.mesh_name(part)] = mesh_msg(*model.collision[model.mesh_name(part)])
+            obj.meshes.append(self._meshes[model.mesh_name(part)])
+            obj.mesh_poses.append(pose_msg(*g.pose_of(pose)))
+        return obj
+
+    def attach_gripper(self, width_mm=None):
+        """그리퍼를 width_mm(기본: open_width_mm) 모양으로 붙입니다. 이미 붙어 있으면 바꿔 붙입니다."""
+        width = self.cfg["gripper_model"]["open_width_mm"] if width_mm is None else width_mm
+        self.gripper_width = gripper_model(self.cfg).clamp_width(width)
+        return self.apply(attached=[self._attached(GRIPPER_ID, self.gripper_object(self.gripper_width))])
+
+    def set_gripper_width(self, width_mm):
+        return self.attach_gripper(width_mm)
 
     def attach_item(self, item):
-        """잡은 상품을 ee_link에 붙입니다 (놓을 때의 상대 위치)."""
-        size = [v / 1000.0 for v in g.rotated_dims(item)]
-        position, quat = g.attached_item_pose(item, self.cfg)
-        obj = box_object(HELD_PREFIX + item.item_id, self.ee, size, position, quat)
+        """잡은 상품을 ee_link에 붙입니다 (놓을 때의 상대 위치, 단순 충돌 모양)."""
+        kind, dims, position, quat = collision_shape(item, self.cfg)
+        rel = g.held_pose(item, self.cfg, position, quat)
+        obj = shape_object(HELD_PREFIX + item.item_id, self.ee, kind, dims, *rel)
         return self.apply(attached=[self._attached(obj.id, obj)])
 
     def place_item(self, item):
@@ -124,6 +161,6 @@ class PlanningSceneManager:
                                                                        CollisionObject.REMOVE))])
         if not ok:
             return ok, msg
-        size, position, quat = g.placed_item_box(item, self.cfg)
+        kind, dims, position, quat = collision_shape(item, self.cfg)
         return self.apply(world=[box_object(held, self.base, None, None, None, CollisionObject.REMOVE),
-                                 box_object(PLACED_PREFIX + item.item_id, self.base, size, position, quat)])
+                                 shape_object(PLACED_PREFIX + item.item_id, self.base, kind, dims, position, quat)])
