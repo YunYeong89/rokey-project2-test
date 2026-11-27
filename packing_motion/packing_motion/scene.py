@@ -142,7 +142,10 @@ class PlanningSceneManager:
         return self.attach_item(item) if ok else (ok, msg)
 
     def add_bag(self):
-        boxes = [box_object(name, self.base, size, position, quat) for name, size, position, quat in g.bag_boxes(self.cfg)]
+        """봉투 바닥과 벽. bag.soft_walls면 바닥만 (비닐 옆면은 그리퍼가 밀고 지나가도 됨)."""
+        soft = self.cfg["bag"].get("soft_walls")
+        boxes = [box_object(name, self.base, size, position, quat) for name, size, position, quat in g.bag_boxes(self.cfg)
+                 if not (soft and name.startswith("bag_wall"))]
         return self.apply(world=boxes)
 
     def gripper_object(self, width_mm):

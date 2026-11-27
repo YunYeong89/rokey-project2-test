@@ -16,6 +16,7 @@
 from dataclasses import dataclass, field
 import json
 import math
+import re
 
 import numpy as np
 
@@ -210,6 +211,8 @@ def grip_problems(item, cfg):
     low, high = gripper_footprint_at_place(item, cfg)
     bag = cfg["bag"]
     c = bag["wall_clearance_mm"]
+    if bag.get("soft_walls"):  # 비닐봉투(바구니 없음): 그리퍼가 옆면을 밀고 지나가도 됨
+        return problems
     if low[2] < bag["inner_mm"][2]:  # 그리퍼가 벽 윗면보다 내려감 → 안쪽 벽 안에 들어가야 함
         for k, axis in enumerate("xy"):
             inner = (-c, bag["inner_mm"][k] - c)
@@ -220,8 +223,96 @@ def grip_problems(item, cfg):
     return problems
 
 
+def product_id(item_id):
+    """item_id에서 번호를 뺀 상품 id (coca_cola#1 → coca_cola, spam_1 → spam)."""
+    return re.sub(r"(#\d+|_\d+)$", "", item_id)
+
+
+def style_of(item, cfg):
+    """상품 모양(style) 이름: items.products[상품 id] → items.shapes[계획 shape] → box."""
+    items = cfg["items"]
+    entry = items["products"].get(product_id(item.item_id))
+    if entry is None and item.shape:
+        entry = items["shapes"].get(item.shape)
+    if entry is None:
+        entry = "box"
+    return entry if isinstance(entry, str) else entry["style"]
+
+
+def gripper_below_axis_mm(cfg):
+    """그리퍼를 눕혔을 때(옆 잡기) 툴 축 아래로 내려오는 깊이 (mm, RG2 충돌 메시, 열린 폭 기준)."""
+    model = gripper_model(cfg)
+    width = cfg["gripper_model"]["open_width_mm"]
+    rotation = side_rotation((1.0, 0.0))
+    points = (model.collision_vertices(width) - fingertip_offset(width, cfg)[:3, 3]) @ rotation.T
+    return float(-points[:, 2].min() * 1000.0)
+
+
+def side_grip_height(item, cfg):
+    """옆 잡기 높이 (캔 바닥에서 mm) = max(height_ratio x 높이, 그리퍼가 바닥에 닿지 않는 높이).
+    캔 윗면 아래 top_margin_mm를 넘으면 옆으로 잡을 수 없으므로 None."""
+    side = cfg["grip"]["side_grip"]
+    height = rotated_dims(item)[2]
+    grip = max(side["height_ratio"] * height, gripper_below_axis_mm(cfg) + side["surface_clearance_mm"])
+    return grip if grip <= height - side["top_margin_mm"] else None
+
+
+def is_side_grip(item, cfg):
+    """원통 캔(grip.side_grip.styles)은 그리퍼를 눕혀 옆에서 잡습니다 (선반·봉투 모두).
+    접근 방향은 로봇에서 캔 쪽 방향에 수직인 수평 방향 (side_candidates).
+    눕힌 그리퍼가 바닥에 닿지 않을 만큼 높은 캔만 (side_grip_height), 낮은 캔(참치캔 등)은 위에서 잡습니다."""
+    side = cfg["grip"].get("side_grip") or {}
+    if item.dims_mm is None or style_of(item, cfg) not in (side.get("styles") or []):
+        return False
+    return side_grip_height(item, cfg) is not None
+
+
+def side_rotation(direction_xy):
+    """옆 잡기 자세: 툴 z(접근 방향) = 수평 direction_xy, 툴 y = 아래, 손가락은 수평으로 접근 방향에 수직하게 벌어짐."""
+    direction_xy = np.asarray(direction_xy, float)
+    a = np.array([direction_xy[0], direction_xy[1], 0.0])
+    a /= np.linalg.norm(a)
+    y = np.array([0.0, 0.0, -1.0])
+    x = np.cross(y, a)
+    return np.column_stack([x, y, a])
+
+
+def side_candidates(center_base_mm):
+    """옆 잡기 접근 방향 후보: 로봇에서 상품 쪽 방향에 수직인 수평 방향 2개 (시계, 반시계).
+    로봇 쪽이나 바깥쪽으로 그리퍼를 눕히면 손목이 로봇 몸체 가까이 와야 해서 M0609가 닿지 않습니다
+    (가상 로봇 IK: 바깥쪽은 700~750 mm 이상에서만, 접선 방향은 350~650 mm에서 풀림)."""
+    v = np.asarray(center_base_mm[:2], float)
+    r = v / np.linalg.norm(v)
+    return [np.array([r[1], -r[0]]), np.array([-r[1], r[0]])]
+
+
+def side_direction(item, cfg):
+    """봉투에 놓을 때 옆 잡기 접근 방향 (base 수평 단위 벡터). choose_side_directions가 정한 값, 없으면 첫 후보."""
+    chosen = getattr(item, "_side_dir", None)
+    return chosen if chosen is not None else side_candidates(item_center_base(item, cfg))[0]
+
+
+def choose_side_directions(items, cfg):
+    """옆 잡기 상품마다 접근 방향 후보 중 먼저 놓은 상품에 그리퍼가 닿지 않는 방향을 골라 둡니다 (계획 순서대로)."""
+    for it in sorted(items, key=lambda i: i.sequence):
+        if not is_side_grip(it, cfg):
+            continue
+        earlier = [o for o in items if o.sequence < it.sequence]
+        candidates = side_candidates(item_center_base(it, cfg))
+        it._side_dir = candidates[0]
+        for candidate in candidates:
+            it._side_dir = candidate
+            if not grip_problems(it, cfg) and not gripper_hits_items(it, earlier, cfg):
+                break
+        else:
+            it._side_dir = candidates[0]
+
+
 def tcp_rotation(item, cfg):
-    """놓는 자세 = Rz(bag_yaw + yaw_deg + grip_yaw) · tcp_down."""
+    """놓는 자세. 위 잡기 = Rz(bag_yaw + yaw_deg + grip_yaw) · tcp_down,
+    옆 잡기(원통 캔) = 로봇에서 상품 쪽 수평 방향으로 툴 z (side_rotation)."""
+    if is_side_grip(item, cfg):
+        return side_rotation(side_direction(item, cfg))
     yaw = cfg["bag"]["yaw_deg"] + item.yaw_deg + grip_yaw_deg(item, cfg)
     return rot_z(yaw) @ rpy_to_matrix(cfg["grip"]["tcp_down_rpy_deg"])
 
@@ -231,6 +322,17 @@ def place_targets(item, cfg):
     place 높이 = 상품 윗면 - grip_from_top + drop_gap, above = place + approach_height (approach_height 참고)."""
     grip = cfg["grip"]
     x, y, z = item.position_mm
+    if is_side_grip(item, cfg):  # 옆 잡기: 캔 높이의 height_ratio에서, 손가락 끝이 중심축을 depth_mm 지나도록
+        side = grip["side_grip"]
+        height = rotated_dims(item)[2]
+        tip_z = z - height / 2 + side_grip_height(item, cfg) + grip["drop_gap_mm"]
+        rotation = tcp_rotation(item, cfg)
+        quat = matrix_to_quat(rotation)
+        tip = item_center_base(item, cfg) + rotation[:, 2] * side["depth_mm"]
+        tip[2] = bag_to_base_mm([x, y, tip_z], cfg)[2]
+        above = tip + [0.0, 0.0, approach_height(item, cfg)]
+        return (Target(tuple(float(v) for v in above / 1000.0), quat),
+                Target(tuple(float(v) for v in tip / 1000.0), quat))
     top = z + rotated_dims(item)[2] / 2
     place_z = top - grip["grip_from_top_mm"] + grip["drop_gap_mm"]
     quat = matrix_to_quat(tcp_rotation(item, cfg))
@@ -274,6 +376,9 @@ def placed_item_box(item, cfg):
 def grip_width(item, cfg):
     """손가락이 벌어지는 방향의 상품 폭 (mm) = 잡을 때 RG2 명령 폭 + grip_squeeze_mm.
     놓는 자세에서 손가락 방향(link_6 → base → 봉투)으로 외접 상자를 잰 길이입니다."""
+    if is_side_grip(item, cfg):  # 원통을 옆에서: 지름
+        w, d = horizontal_dims(item)
+        return float(max(w, d))
     return float(np.abs(grip_axis_bag(item, cfg)) @ np.asarray(rotated_dims(item), float))
 
 
@@ -427,6 +532,7 @@ def validate_plan(plan, cfg):
         except PlanError as e:
             return [str(e)]
     errors = []
+    choose_side_directions(plan.items, cfg)
     if plan.status not in OK_STATUS:
         errors.append(f'status is "{plan.status}" (need one of {", ".join(OK_STATUS)})'
                       + (f": {plan.reason}" if plan.reason else ""))
@@ -475,6 +581,6 @@ def validate_plan(plan, cfg):
             for other in gripper_hits_items(it, earlier, cfg):
                 errors.append(f"{name}: gripper hits {other} (placed earlier) while placing; "
                               "place the taller item later or leave more room along the fingers")
-        if dims[2] <= grip_from_top:
+        if dims[2] <= grip_from_top and not is_side_grip(it, cfg):
             errors.append(f"{name}: height {dims[2]:.0f} mm is not more than grip_from_top {grip_from_top:.0f} mm")
     return errors

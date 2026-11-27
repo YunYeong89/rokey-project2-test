@@ -17,6 +17,9 @@ bag:
   inner_mm: [200.0, 200.0, 200.0]  # [실측] 봉투 안쪽 [x, y, z] (사용자 지정 200x200x200, 이전 container_config.json 320x260x250)
   wall_clearance_mm: 10.0       # 안쪽 벽 ~ allowed_region 사이 여유 (원점 = 안쪽 모서리 + 이 값만큼 x, y)
   wall_thickness_mm: 5.0        # 벽·바닥 충돌 상자 두께
+  # 비닐봉투(바구니 없음)라 그리퍼가 옆면을 밀고 지나가도 됨: 옆면을 충돌 검사(Planning Scene, 실행 전 검사)에서 뺌.
+  # 단단한 바구니가 옆면을 받치는 용기면 false (packing_planning container_config.json은 rigid basket).
+  soft_walls: true
   # 계획 좌표가 들어가야 하는 영역 (봉투 좌표, 원점 = allowed_region 모서리, LLM 입력의 allowed_region_mm와 같게)
   allowed_region_mm:
     x: [0.0, 180.0]              # 안쪽 200 - 벽 여유 10 x 2
@@ -37,6 +40,16 @@ grip:
   # auto = narrower부터 시도해 RG2로 잡을 수 있고 놓을 때 봉투 벽에 닿지 않는 방향 (좁은 봉투용).
   # LLM 프롬프트의 grip_axis(봉투 x 고정)와는 다를 수 있음.
   grip_across: auto
+  # 원통 캔은 그리퍼를 눕혀 옆에서 잡음 (선반·봉투 모두). 접근 방향 = 로봇에서 캔 쪽 방향에 수직인 수평 방향
+  # (봉투: 두 방향 중 먼저 놓은 상품에 그리퍼가 닿지 않는 쪽, 선반: shelf.side_approach_xy).
+  # 로봇 쪽/바깥쪽으로 눕히면 손목이 로봇 몸체 가까이 와야 해 M0609가 닿지 않음 (가상 로봇 IK로 확인).
+  side_grip:
+    styles: [beverage_can]      # items.styles 이름: 음료 캔(콜라·펩시·사이다·생수). 참치캔(can_rim)은 위에서 잡음
+    height_ratio: 0.5           # 캔 바닥에서 높이의 이 비율 높이를 잡음
+    surface_clearance_mm: 5.0   # 눕힌 RG2는 툴 축 아래로 39 mm 내려옴 → 잡는 높이 >= 39 + 이 값 (바닥에 닿지 않게)
+    top_margin_mm: 10.0         # 잡는 높이 <= 캔 높이 - 이 값. 둘 다 못 맞추는 낮은 캔(참치캔 40 mm)은 위에서 잡음
+    depth_mm: 15.0              # 손가락 끝이 캔 중심축을 지나 더 들어가는 깊이 (vision_project/pick.py GRASP_DEPTH)
+    approach_mm: 100.0          # 선반에서 수평으로 다가가기 전 거리 (pick.py APPROACH)
   # [실측] ee_link(link_6) → 손가락 끝(TCP), link_6 좌표. 컨트롤러 TCP(DRL)와 같아야 하고, gripper_model의 장착
   # 위치에서 tcp_reference_width_mm일 때 RG2 메시 손가락 끝과 일치해야 합니다 (어긋나면 시작할 때 오류).
   # 223.5 = RG2를 플랜지에 바로 붙였을 때(장착 오프셋 0) 60 mm 벌림에서의 손가락 끝.
@@ -112,6 +125,7 @@ shelf:
   enabled: true                 # false면 이전처럼 "이미 잡은 상태"로 시작 (pick_item stub)
   min_mm: [-200.0, -560.0, 0.0] # [실측] 선반 상자 x, y, z 최소 (base 좌표)
   max_mm: [500.0, -330.0, 60.0] # [실측] 선반 상자 최대, z = 선반 윗면 높이
+  side_approach_xy: [1.0, 0.0]  # 옆 잡기(원통 캔) 접근 방향: 선반 줄을 따라 +x (왼쪽부터 집으므로 그리퍼 몸통은 빈 자리 위)
   edge_margin_mm: 10.0          # 선반 x 끝에서 첫 상품(그리퍼 폭 포함)까지
   item_gap_mm: 10.0             # 상품 사이 (열린 그리퍼 폭 기준) 여유
   lift_clearance_mm: 20.0       # 집어 올릴 때 상품 바닥이 선반 위 가장 높은 상품보다 이만큼 위
@@ -129,6 +143,7 @@ motion:
   # 모두 실패하면 자세 목표로 계획합니다 (OMPL이 해를 무작위로 고르므로 팔 자세가 크게 바뀔 수 있음).
   ik_timeout_s: 1.0
   joint_tolerance_deg: 0.5
+  home_joints_deg: [0.0, 0.0, 90.0, 0.0, 90.0, 90.0]  # 실행 시작 때 먼저 가는 자세 (pick.py HOME_J). 비우면 안 감
   ik_seeds_deg:
     - [0.0, 0.0, 90.0, 0.0, 90.0, 90.0]    # pick.py HOME_J (TCP 아래)
     - [0.0, 0.0, 90.0, 0.0, 90.0, -90.0]
@@ -138,9 +153,11 @@ motion:
   settle_timeout_s: 3.0
   action_timeout_s: 60.0        # 한 동작(계획 + 실행)을 기다리는 최대 시간
 
-drl:                            # backend: drl 일 때 movel 속도
+drl:                            # backend: drl 일 때 movel·movej 속도
   velocity_mm_s: 50.0
   acceleration_mm_s2: 50.0
+  joint_velocity_deg_s: 20.0
+  joint_acceleration_deg_s2: 20.0
 
 gripper:
   name: rg2

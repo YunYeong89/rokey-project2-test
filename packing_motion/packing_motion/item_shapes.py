@@ -6,8 +6,6 @@
 """
 
 from dataclasses import dataclass
-import re
-
 import numpy as np
 
 from packing_motion import geometry as g
@@ -22,19 +20,15 @@ class Appearance:
     collision: str          # cylinder | box
 
 
-def product_id(item_id):
-    return re.sub(r"(#\d+|_\d+)$", "", item_id)
+product_id = g.product_id
 
 
 def appearance(item, cfg):
     items = cfg["items"]
+    style_name = g.style_of(item, cfg)
     entry = items["products"].get(product_id(item.item_id))
-    if entry is None and item.shape:
-        entry = items["shapes"].get(item.shape)
-    if entry is None:
-        entry = "box"
-    if isinstance(entry, str):
-        entry = {"style": entry}
+    if not isinstance(entry, dict) or entry.get("style") != style_name:
+        entry = {"style": style_name}
     style = items["styles"][entry["style"]]
     return Appearance(style=entry["style"], color=tuple(entry.get("color", style["color"])),
                       mesh=f"meshes/items/{entry['style']}.stl", nominal_mm=tuple(style["nominal_mm"]),

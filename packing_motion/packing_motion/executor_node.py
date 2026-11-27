@@ -150,12 +150,22 @@ class PackingExecutor(Node):
         if self.scene is not None:
             if not self.scene.wait_ready(READY_TIMEOUT_S):
                 return False, "planning scene services are not available", []
-            shelf_items = [(it, self.layout[it.item_id]) for it in plan.items] if self.use_shelf else None
-            ok, msg = self.scene.reset(self.gripper_width, shelf_items)
+            ok, msg = self.scene.reset(self.gripper_width)  # 봉투·그리퍼만 (선반 상품은 홈으로 간 뒤에)
             self.report(None, None, "scene_reset", ok, msg)
             if not ok:
                 return False, f"scene reset failed: {msg}", []
         self.backend.reset_start()
+        home = self.cfg["motion"].get("home_joints_deg")
+        if home:  # 이전 실행이 멈춘 자리(예: 선반 앞)에서 시작하면 다시 넣는 선반 상품과 겹칠 수 있어 먼저 홈으로
+            ok, msg = self.backend.move_joints(home)
+            self.report(None, None, "move_home", ok, msg)
+            if not ok:
+                return False, f"move home failed: {msg}", []
+        if self.scene is not None and self.use_shelf:
+            ok, msg = self.scene.add_shelf([(it, self.layout[it.item_id]) for it in plan.items])
+            self.report(None, None, "shelf_items", ok, msg)
+            if not ok:
+                return False, f"adding shelf items failed: {msg}", []
 
         results = []
         for item in plan.items:
@@ -233,16 +243,19 @@ class PackingExecutor(Node):
         self.display_pub.publish(msg)
 
     def pick_from_shelf(self, item, record, closed_width_mm):
-        """선반 위 상품을 위에서 집습니다: pick_above (자유) → pick (직선) → 닫기 → attach → pick_above (직선).
+        """선반 위 상품을 집습니다. 위 잡기: pick 위 (자유) → pick (직선) → 닫기 → attach → 위로 (직선).
+        옆 잡기(원통 캔): 캔 앞 pregrasp (자유, 그리퍼 수평) → pick (직선, 수평으로 다가감) → 닫기 → attach → 위로 (직선).
         TODO: 실제 상품 위치는 /get_grasp_positions(vision_project/detection.py)로 바꿔야 합니다.
         지금은 선반 배치(shelf.shelf_layout)대로 놓여 있다고 가정합니다."""
-        above, pick = shelf_geometry.pick_motion_targets(item, self.cfg, self.layout[item.item_id], self.tallest)
+        pre, pick, lifted = shelf_geometry.pick_motion_targets(item, self.cfg, self.layout[item.item_id], self.tallest)
         pregrasp = g.release_width(item, self.cfg)  # 집기 전 벌림 = 놓을 때와 같은 폭 (상품 폭 + release_margin_mm)
         if self.gripper_width < pregrasp - 0.5:  # 앞 상품을 놓은 폭이 이 상품보다 좁으면 먼저 벌림
             self.step(record, item, "open_for_pick", lambda: self.open_gripper(pregrasp))
             self.step(record, item, "gripper_open", lambda: self.set_gripper_shape(self.gripper_width_after(pregrasp)))
-        self.step(record, item, "move_pick_above", lambda: self.backend.move_free(above.position, above.quat_xyzw))
-        self.lowered_at_shelf = above
+        side = g.is_side_grip(item, self.cfg)
+        self.step(record, item, "move_pregrasp" if side else "move_pick_above",
+                  lambda: self.backend.move_free(pre.position, pre.quat_xyzw))
+        self.lowered_at_shelf = pre
         self.step(record, item, "move_pick", lambda: self.backend.move_linear(pick.position, pick.quat_xyzw))
         self.step(record, item, "close_gripper", lambda: self.close_gripper(closed_width_mm))
         self.step(record, item, "gripper_closed", lambda: self.set_gripper_shape(self.gripper_width_after(closed_width_mm)))
@@ -250,9 +263,10 @@ class PackingExecutor(Node):
             self.step(record, item, "attach", lambda: self.scene.pick_from_shelf(item))
         self.states[item.item_id] = "held"
         self.publish_markers()
-        self.step(record, item, "lift", lambda: self.backend.move_linear(above.position, above.quat_xyzw))
+        self.lowered_at_shelf = lifted  # 잡은 뒤 실패하면 위로 올라옴
+        self.step(record, item, "lift", lambda: self.backend.move_linear(lifted.position, lifted.quat_xyzw))
         self.lowered_at_shelf = None
-        return above
+        return lifted
 
     def close_gripper(self, width_mm):
         """잡기: RG2를 상품 폭으로 닫습니다 (힘 gripper.grip_force, 닿으면 멈춤)."""

@@ -128,15 +128,19 @@ class MoveItBackend:
         return seed
 
     def _ik_constraints(self, ee_pose):
-        """충돌 없는 IK 해 → 관절 목표. 시드 = 시작 상태 + motion.ik_seeds_deg, 성공한 해 중 마지막으로 알던 관절값에
-        가장 가까운 해를 고릅니다. OMPL이 목표 자세의 IK 해를 무작위로 골라 팔이 뒤집히는 일을 막습니다.
-        모두 실패하면 None (그때는 자세 목표로 계획)."""
+        """충돌 없는 IK 해 → 관절 목표. 시드 = 시작 상태 + 목표 방향을 바라보는 자세 + motion.ik_seeds_deg.
+        고르는 순서: (1) 팔이 목표 쪽을 바라보는 해 (joint_1이 link_6 목표 방위각에서 90° 이내, 뒤로 넘긴 자세 제외)
+        (2) 그중 마지막으로 알던 관절값에 가장 가까운 해. OMPL이 IK 해를 무작위로 골라 팔이 뒤집히거나,
+        뒤로 넘긴 자세로 수평 접근하다 팔뚝이 선반에 닿는 일을 막습니다. 모두 실패하면 None (자세 목표로 계획)."""
         motion = self.cfg["motion"]
         target = PoseStamped(pose=ee_pose)
         target.header.frame_id = self.base
         timeout = motion["ik_timeout_s"]
+        azimuth = math.atan2(ee_pose.position.y, ee_pose.position.x)
+        facing_seeds = [[math.degrees(azimuth), 0.0, 90.0, 0.0, 90.0, 0.0],
+                        [math.degrees(azimuth), -20.0, 110.0, 0.0, 0.0, 0.0]]
         seeds = [self._start_state()] + [self._seed_state([math.radians(v) for v in js])
-                                         for js in motion.get("ik_seeds_deg") or []]
+                                         for js in facing_seeds + list(motion.get("ik_seeds_deg") or [])]
         reference = self.known_joints
         solutions = []
         for seed in seeds:
@@ -148,14 +152,14 @@ class MoveItBackend:
                 continue
             state = result.solution.joint_state
             joints = {n: p for n, p in zip(state.name, state.position) if n.startswith("joint_")}
-            if reference is None:  # 처음 이동: 시드 순서(시작 상태 우선)대로 첫 해
-                solutions.append((0.0, joints))
-                break
-            distance = max(abs(joints[n] - p) for n, p in zip(*reference) if n in joints)
-            solutions.append((distance, joints))
+            turn = math.atan2(math.sin(joints["joint_1"] - azimuth), math.cos(joints["joint_1"] - azimuth))
+            facing = abs(turn) <= math.pi / 2
+            distance = (max(abs(joints[n] - p) for n, p in zip(*reference) if n in joints)
+                        if reference is not None else len(solutions))  # 기준이 없으면 시드 순서
+            solutions.append((not facing, distance, joints))
         if not solutions:
             return None
-        _, joints = min(solutions, key=lambda s: s[0])
+        _, _, joints = min(solutions, key=lambda s: (s[0], s[1]))
         tol = math.radians(motion["joint_tolerance_deg"])
         return Constraints(joint_constraints=[
             JointConstraint(joint_name=n, position=p, tolerance_above=tol, tolerance_below=tol, weight=1.0)
@@ -227,6 +231,31 @@ class MoveItBackend:
             ok, msg = self._run(result.planned_trajectory)
             goal_kind = "IK joint goal" if joint_goal else "pose goal (IK seed failed)"
             return ok, f"{msg} in {result.planning_time:.2f} s, {goal_kind}"
+
+    def move_joints(self, joints_deg):
+        """관절 목표로 자유 이동 (시작할 때 홈 자세로)."""
+        with self.lock:
+            motion = self.cfg["motion"]
+            tol = math.radians(motion["joint_tolerance_deg"])
+            request = MotionPlanRequest(group_name=self.group, start_state=self._start_state(),
+                                        num_planning_attempts=int(motion["planning_attempts"]),
+                                        allowed_planning_time=float(motion["planning_time_s"]),
+                                        max_velocity_scaling_factor=float(motion["velocity_scale"]),
+                                        max_acceleration_scaling_factor=float(motion["acceleration_scale"]),
+                                        planner_id=str(motion.get("planner_id") or ""))
+            request.goal_constraints = [Constraints(joint_constraints=[
+                JointConstraint(joint_name=f"joint_{i + 1}", position=math.radians(v), tolerance_above=tol,
+                                tolerance_below=tol, weight=1.0) for i, v in enumerate(joints_deg)])]
+            goal = MoveGroup.Goal(request=request)
+            goal.planning_options.plan_only = True
+            goal.planning_options.planning_scene_diff.is_diff = True
+            goal.planning_options.planning_scene_diff.robot_state.is_diff = True
+            result, msg = self._send_goal(self.move_group, goal)
+            if result is None:
+                return False, f"plan: {msg}"
+            if result.error_code.val != MoveItErrorCodes.SUCCESS:
+                return False, f"plan failed: {error_name(result.error_code.val)}"
+            return self._run(result.planned_trajectory)
 
     def move_linear(self, position, quat):
         with self.lock:
@@ -314,6 +343,18 @@ class DrlBackend:
 
     def move_free(self, position, quat):
         return self._movel(position, quat)
+
+    def move_joints(self, joints_deg):
+        with self.lock:
+            if self.dry_run:
+                return True, f"movej {joints_deg} (dry run, not sent)"
+            drl = self.cfg["drl"]
+            try:
+                self.dr.movej([float(v) for v in joints_deg], vel=drl["joint_velocity_deg_s"], acc=drl["joint_acceleration_deg_s2"])
+                self.dr.mwait()
+            except Exception as e:
+                return False, f"movej {joints_deg} failed: {e}"
+            return True, f"movej {joints_deg}"
 
     def move_linear(self, position, quat):
         return self._movel(position, quat)

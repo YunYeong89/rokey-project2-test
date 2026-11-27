@@ -23,6 +23,8 @@ def cfg():
                     allowed_region_mm={"x": [0.0, 300.0], "y": [0.0, 240.0], "z": [0.0, 200.0]})
     c["grip"]["grip_across"] = "auto"
     c["gripper_model"]["release_margin_mm"] = 20.0
+    c["bag"]["soft_walls"] = False             # 벽 검사를 보는 시험은 단단한 벽으로
+    c["grip"]["side_grip"]["styles"] = []      # 위 잡기 시험 (옆 잡기는 아래 따로)
     c["grip"].update(grip_from_top_mm=30.0, drop_gap_mm=10.0, approach_mm=100.0, above_wall_clearance_mm=20.0,
                      tcp_down_rpy_deg=[180.0, 0.0, 0.0])
     return c
@@ -31,6 +33,11 @@ def cfg():
 @pytest.fixture
 def plan_dict():
     return json.loads(EXAMPLE.read_text())
+
+
+def step(plan_dict, item_id):
+    """예시 계획에서 item_id의 단계."""
+    return next(s for s in plan_dict["steps"] if s["item_id"] == item_id)
 
 
 def item(dims=(100, 60, 30), orientation="upright", yaw=0, position=(100, 100, 15), default="upright", **kw):
@@ -161,12 +168,11 @@ def test_to_posx_down_pose():
 def test_example_plan_is_valid(cfg, plan_dict):
     assert g.validate_plan(plan_dict, cfg) == []
     plan = g.parse_plan(json.dumps(plan_dict))
-    assert [it.item_id for it in plan.items] == ["coca_cola#1", "spam#1", "tuna_can#1", "jjolbyeong#1"]
+    assert [it.item_id for it in plan.items] == ["spam#1", "tuna_can#1", "coca_cola#1", "jjolbyeong#1"]
 
 
 def test_rejects_support_placed_later(cfg, plan_dict):
-    steps = plan_dict["steps"]
-    steps[1]["sequence"], steps[2]["sequence"] = 3, 2   # 참치캔(2층)이 스팸보다 먼저
+    step(plan_dict, "spam#1")["sequence"], step(plan_dict, "tuna_can#1")["sequence"] = 2, 1  # 참치캔(2층)이 스팸보다 먼저
     errors = g.validate_plan(plan_dict, cfg)
     assert any("supported_by spam#1" in e and "placed first" in e for e in errors)
 
@@ -177,7 +183,7 @@ def test_rejects_sequence_gap(cfg, plan_dict):
 
 
 def test_rejects_item_outside_region(cfg, plan_dict):
-    plan_dict["steps"][0]["position_mm"]["x"] = 20     # 콜라 폭 66 → x -13 ~ 53
+    step(plan_dict, "coca_cola#1")["position_mm"]["x"] = 20     # 콜라 폭 66 → x -13 ~ 53
     errors = g.validate_plan(plan_dict, cfg)
     assert any("coca_cola#1: x -13~53 mm is outside allowed_region" in e for e in errors)
 
@@ -186,12 +192,9 @@ def test_rejects_gripper_hitting_wall(cfg, plan_dict):
     # 콜라를 놓고 86 mm(66 + 20)로 벌리면 RG2는 콜라 중심 ±67 mm. 손가락을 봉투 x로 고정하고(narrower)
     # x 50으로 옮기면 안쪽 벽 -10을 넘음 (auto면 손가락을 y로 돌려 피함)
     cfg["grip"]["grip_across"] = "narrower"
-    plan_dict["steps"][0]["position_mm"]["x"] = 50
-    plan_dict["steps"][2]["position_mm"]["x"] = 80     # 참치캔도 narrower면 벽에 닿으므로 안쪽으로
-    plan_dict["steps"][1]["position_mm"]["x"] = 80     # 스팸 (참치캔 아래)도 같이
-    plan_dict["steps"][3]["position_mm"]["x"] = 110    # 과자도 콜라·참치캔 위로
+    step(plan_dict, "coca_cola#1")["position_mm"]["x"] = 50
     errors = g.validate_plan(plan_dict, cfg)
-    assert errors and errors[0].startswith("#1 coca_cola#1: gripper x -17~") and "hits the bag wall (inner -10~310)" in errors[0]
+    assert any(e.startswith("#3 coca_cola#1: gripper x -17~") for e in errors) and "hits the bag wall (inner -10~310)" in errors[0]
 
 
 def test_gripper_footprint_follows_yaw(cfg):
@@ -204,7 +207,7 @@ def test_gripper_footprint_follows_yaw(cfg):
 
 
 def test_rejects_item_above_fill_height(cfg, plan_dict):
-    plan_dict["steps"][2]["position_mm"]["z"] = 190
+    step(plan_dict, "tuna_can#1")["position_mm"]["z"] = 190
     assert any("tuna_can#1: z" in e for e in g.validate_plan(plan_dict, cfg))
 
 
@@ -339,3 +342,60 @@ def test_rejects_gripper_hitting_an_earlier_taller_item(cfg):
     assert g.gripper_hits_items(coke, [milk], cfg) == ["milk#1"]   # 콜라 손가락(바닥 위 102 mm)이 우유(120 mm)에 닿음
     short = item(dims=(48, 48, 40), position=(40, 50, 20), item_id="short#1", sequence=1)
     assert g.gripper_hits_items(coke, [short], cfg) == []          # 낮은 상품 위로는 손가락이 지나감
+
+
+# ---------------------------------------------------------------- 옆 잡기 (원통 캔), 부드러운 봉투 벽
+
+def side_cfg(cfg):
+    cfg["grip"]["side_grip"]["styles"] = ["beverage_can", "can_rim"]
+    return cfg
+
+
+def test_side_grip_points_tool_horizontally_across_the_robot_direction(cfg):
+    side_cfg(cfg)
+    coke = item(dims=(66, 66, 122), position=(150, 150, 61), item_id="coca_cola#1")
+    assert g.is_side_grip(coke, cfg)
+    _, place = g.place_targets(coke, cfg)
+    r = g.quat_to_matrix(place.quat_xyzw)
+    center = g.item_center_base(coke, cfg)
+    radial = np.append(center[:2] / np.linalg.norm(center[:2]), 0.0)
+    assert r[2, 2] == pytest.approx(0.0, abs=1e-9)                 # 툴 z 수평
+    assert abs(r[:, 2] @ radial) < 1e-9                             # 로봇-캔 방향에 수직 (접선 방향)
+    opening = r @ g.gripper_model(cfg).opening_axis()
+    assert opening[2] == pytest.approx(0.0, abs=1e-9) and abs(opening @ r[:, 2]) < 1e-9  # 손가락은 수평, 접근에 수직
+    # 손가락 끝: 캔 높이 가운데 + 내려놓기 여유, 중심축을 depth_mm 지남
+    assert place.position[2] * 1000 == pytest.approx(20 + 61 + 10)
+    depth = (np.asarray(place.position[:2]) * 1000 - center[:2]) @ r[:2, 2]
+    assert depth == pytest.approx(cfg["grip"]["side_grip"]["depth_mm"])
+    assert g.grip_width(coke, cfg) == pytest.approx(66)
+
+
+def test_side_direction_avoids_earlier_items(cfg):
+    side_cfg(cfg)
+    stack = item(dims=(85, 85, 95), position=(90, 60, 47.5), item_id="tall#1", sequence=1)
+    coke = item(dims=(66, 66, 122), position=(90, 145, 61), item_id="coca_cola#1", sequence=2)
+    g.choose_side_directions([stack, coke], cfg)
+    assert g.gripper_hits_items(coke, [stack], cfg) == []           # 고른 방향은 앞 상품에 닿지 않음
+    other = [c for c in g.side_candidates(g.item_center_base(coke, cfg)) if not np.allclose(c, coke._side_dir)][0]
+    coke._side_dir = other
+    assert g.gripper_hits_items(coke, [stack], cfg) == ["tall#1"]   # 반대 방향은 몸통이 앞 상품 위를 지남
+
+
+def test_low_can_is_gripped_from_top(cfg):
+    side_cfg(cfg)
+    below = g.gripper_below_axis_mm(cfg)
+    assert 35 < below < 45                                          # 눕힌 RG2 몸통 반폭 (약 39 mm)
+    tuna = item(dims=(85, 85, 40), position=(150, 150, 20), item_id="tuna_can#1")
+    assert not g.is_side_grip(tuna, cfg)                            # 40 mm 캔은 눕힌 그리퍼가 바닥에 닿음 → 위에서
+    coke = item(dims=(66, 66, 122), position=(150, 150, 61), item_id="coca_cola#1")
+    assert g.is_side_grip(coke, cfg) and g.side_grip_height(coke, cfg) == pytest.approx(61)
+    short_can = item(dims=(66, 66, 70), position=(150, 150, 35), item_id="coca_cola#1")
+    assert g.side_grip_height(short_can, cfg) == pytest.approx(below + 5)  # 가운데(35)보다 높여 바닥을 피함
+
+
+def test_soft_walls_skip_the_gripper_wall_check(cfg, plan_dict):
+    cfg["grip"]["grip_across"] = "narrower"
+    step(plan_dict, "coca_cola#1")["position_mm"]["x"] = 50   # 단단한 벽이면 그리퍼가 벽에 닿는 위치
+    assert any("hits the bag wall" in e for e in g.validate_plan(plan_dict, cfg))
+    cfg["bag"]["soft_walls"] = True
+    assert not any("hits the bag wall" in e for e in g.validate_plan(plan_dict, cfg))
