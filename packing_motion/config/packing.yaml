@@ -53,6 +53,8 @@ motion:
     - [0.0, 0.0, 90.0, 0.0, 90.0, -90.0]
   cartesian_step_mm: 5.0        # Cartesian path 보간 간격
   cartesian_min_fraction: 0.95  # 이보다 적게 계획되면 실패
+  settle_tolerance_deg: 0.2     # 실행 후 관절이 궤적 끝에 이만큼 들어와야 다음 명령 (move_group 시작 허용 0.57 deg보다 작게)
+  settle_timeout_s: 3.0
   action_timeout_s: 60.0        # 한 동작(계획 + 실행)을 기다리는 최대 시간
 
 drl:                            # backend: drl 일 때 movel 속도

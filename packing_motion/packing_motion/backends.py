@@ -19,6 +19,7 @@ from moveit_msgs.msg import (Constraints, JointConstraint, MotionPlanRequest, Mo
                              PositionConstraint, PositionIKRequest, RobotState)
 from moveit_msgs.srv import GetCartesianPath, GetPositionFK, GetPositionIK
 from rclpy.action import ActionClient
+from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 
 from packing_motion import geometry as g
@@ -54,6 +55,9 @@ class MoveItBackend:
                                             callback_group=callback_group)
         self.fk = node.create_client(GetPositionFK, f"{prefix}/compute_fk", callback_group=callback_group)
         self.ik = node.create_client(GetPositionIK, f"{prefix}/compute_ik", callback_group=callback_group)
+        self.joint_state = {}
+        node.create_subscription(JointState, f"{prefix}/joint_states", self._on_joint_state, 10,
+                                 callback_group=callback_group)
         self.start_joints = None   # dry_run: (names, positions) 마지막 계획의 끝. None이면 현재 상태
         self.known_joints = None   # 마지막 궤적의 끝 관절값 (IK 해 고르기 기준)
         self.active_goal = None
@@ -75,6 +79,24 @@ class MoveItBackend:
         self.known_joints = None
 
     # ------------------------------------------------------------ 내부
+
+    def _on_joint_state(self, msg):
+        self.joint_state = dict(zip(msg.name, msg.position))
+
+    def _wait_settled(self, names, target):
+        """실행이 끝났다고 보고된 뒤에도 관절이 목표로 수렴할 때까지 기다립니다. 다음 궤적의 시작점이 현재 상태와
+        move_group의 allowed_start_tolerance(0.01 rad) 안에 들어야 실행됩니다. (ok, 최대 오차 deg)."""
+        motion = self.cfg["motion"]
+        tol = math.radians(motion["settle_tolerance_deg"])
+        deadline = time.monotonic() + motion["settle_timeout_s"]
+        while True:
+            state = self.joint_state
+            error = max((abs(state[n] - p) for n, p in zip(names, target) if n in state), default=math.inf)
+            if error <= tol:
+                return True, math.degrees(error)
+            if time.monotonic() > deadline:
+                return False, math.degrees(error)
+            time.sleep(0.02)
 
     def _start_state(self):
         state = RobotState(is_diff=True)
@@ -171,7 +193,13 @@ class MoveItBackend:
             return False, f"execute: {msg}"
         if result.error_code.val != MoveItErrorCodes.SUCCESS:
             return False, f"execute failed: {error_name(result.error_code.val)}"
-        return True, f"executed {len(points)} points"
+        if not points:
+            return True, "executed 0 points"
+        settled, error = self._wait_settled(trajectory.joint_trajectory.joint_names, points[-1].positions)
+        if not settled:
+            return False, (f"joints did not settle within {self.cfg['motion']['settle_timeout_s']:.1f} s "
+                           f"(max error {error:.2f} deg)")
+        return True, f"executed {len(points)} points, settled ({error:.2f} deg)"
 
     # ------------------------------------------------------------ 인터페이스
 
