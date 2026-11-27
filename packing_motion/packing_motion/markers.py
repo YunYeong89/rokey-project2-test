@@ -134,8 +134,14 @@ def build_markers(items, cfg, stamp, states=None, gripper_width=None):
         arr.markers.append(item_marker(it, cfg, stamp, state))
 
         size, center, _ = g.placed_item_box(it, cfg)
-        label = _marker(frame, "labels", mid, Marker.TEXT_VIEW_FACING, stamp)
-        label.pose = pose_msg((center[0], center[1], center[2] + size[2] / 2 + 0.02), (0, 0, 0, 1))
+        above_item = (center[0], center[1], center[2] + size[2] / 2 + 0.02)
+        if state == "held":  # 잡은 상품은 라벨도 그리퍼(link_6)를 따라감
+            label = _marker(cfg["robot"]["ee_link"], "labels", mid, Marker.TEXT_VIEW_FACING, stamp)
+            label.frame_locked = True
+            label.pose = pose_msg(g.held_pose(it, cfg, above_item, (0, 0, 0, 1))[0], (0, 0, 0, 1))
+        else:
+            label = _marker(frame, "labels", mid, Marker.TEXT_VIEW_FACING, stamp)
+            label.pose = pose_msg(above_item, (0, 0, 0, 1))
         label.scale.z = 0.02
         label.color = _color((1.0, 1.0, 1.0, 1.0))
         label.text = f"{it.sequence} {it.item_id}"
