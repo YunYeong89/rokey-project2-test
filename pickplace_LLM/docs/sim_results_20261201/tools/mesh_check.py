@@ -2,7 +2,8 @@
 상자 벽(높이 200 + 접은 비닐 5, 두께 18) · 이미 넣은 상품 사이 최소 거리를 잰다. (sim/collision.py 의 메시)
   python3 mesh_check.py 주문 ...      (sim_tool 경로 패치 포함)"""
 import contextlib, io, json, math, os, sys
-SIM = "/home/rokey/Desktop/cobot2/rokey-b3-project2/pickplace_LLM/sim"
+_LLM = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))   # pickplace_LLM (이 파일 기준)
+SIM = os.path.join(_LLM, "sim")
 PP_DIR = os.path.join(SIM, "..", "pickplace_sam3")
 sys.path[:0] = [SIM, PP_DIR]
 import numpy as np

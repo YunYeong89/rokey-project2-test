@@ -1,5 +1,6 @@
 import sys, os
-SIM = "/home/rokey/Desktop/cobot2/rokey-b3-project2/pickplace_LLM/sim"; PP = os.path.join(SIM, "..", "pickplace_sam3")
+_LLM = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))   # pickplace_LLM (이 파일 기준)
+SIM = os.path.join(_LLM, "sim"); PP = os.path.join(SIM, "..", "pickplace_sam3")
 sys.path[:0] = [SIM, PP]
 import numpy as np, config
 import collision as COL

@@ -2,7 +2,8 @@
 대상: 탁자(z<0), 매대 판, 상품 받침면(매대 칸 · 탁자), 상자 벽, 상자 안 상품, 매대에 남은 상품. 손(link_5 · link_6 · 카메라 · RG2) + 쥔 상품.
   frames: [{t, q, w, held, placed, shelf, phase}]  — held: {pid, length, width, height, T_world(4x4 list)}"""
 import math, os, sys
-SIM = "/home/rokey/Desktop/cobot2/rokey-b3-project2/pickplace_LLM/sim"
+_LLM = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))   # pickplace_LLM (이 파일 기준)
+SIM = os.path.join(_LLM, "sim")
 sys.path[:0] = [SIM, os.path.join(SIM, "..", "pickplace_sam3")]
 import numpy as np
 import config

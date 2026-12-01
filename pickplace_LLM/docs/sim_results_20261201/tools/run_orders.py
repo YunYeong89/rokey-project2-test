@@ -3,7 +3,8 @@
 시간 = 가상 팔이 실제 속도(speed=1)로 움직였을 때의 추정 시간 (sleep 은 건너뛰고 더함)
 """
 import argparse, contextlib, io, os, sys, time, json
-PP_DIR = "/home/rokey/Desktop/cobot2/rokey-b3-project2/pickplace_LLM/pickplace_sam3"
+_LLM = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))   # pickplace_LLM (이 파일 기준)
+PP_DIR = os.path.join(_LLM, "pickplace_sam3")
 sys.path.insert(0, PP_DIR)
 os.chdir(PP_DIR)
 import config  # noqa

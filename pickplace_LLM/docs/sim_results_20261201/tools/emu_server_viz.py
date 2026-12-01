@@ -7,7 +7,8 @@
   - 그림: 쥔 상품은 그리퍼를 따라, 집으러 가는 동안 매대 상품은 제자리에, 놓은 상품은 기록될 때까지 놓은 자리에 (밀면 손가락 앞에서 같이)
 """
 import math, os, sys
-PP_DIR = "/home/rokey/Desktop/cobot2/rokey-b3-project2/pickplace_LLM/pickplace_sam3"
+_LLM = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))   # pickplace_LLM (이 파일 기준)
+PP_DIR = os.path.join(_LLM, "pickplace_sam3")
 sys.path.insert(0, PP_DIR); os.chdir(PP_DIR)
 import config
 if os.environ.get("BOX"):
