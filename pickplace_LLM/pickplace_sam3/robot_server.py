@@ -126,57 +126,59 @@ class SimBackend:
         return PP.order_sequence(items, self.info), None
 
     def pack(self, items, progress):
-        from robot.robot_arm import MotionError, PlaceFailed
         self.pp.ensure_bag()                                  # (카메라가 있을 때만) 집기 전에 봉투 인식
         seq, plan = self.sequence(items)
         self.pp.last_plan = plan
-        done, skipped = {}, []
-        for pid in seq:
-            name = self.info.get(pid, {}).get("name", pid)
-            self.text = f"{sum(done.values()) + 1}/{len(seq)} {pid}"
-            progress(pid, sum(done.values()), current=True)
-            if self.pp.prepare_basket(pid) is None:                  # 실제 코드: 봉투 자리부터
-                skipped.append((pid, "봉투 자리 없음"))
-                continue
-            mode = self.pp.reserved_mode
-            slot = self.shelf.take(pid)
-            if slot is None:
-                self.pp.reserved_spot = None
-                skipped.append((pid, "매대에 없음"))
-                continue
-            item = PP.item_spec(pid, self.info.get(pid))
-            g = self.shelf.grasp(slot, item.fragile)
-            self.before_pick(slot)
-            T = self.W.item_frame_at_grasp(slot, g)
-            self.arm.target_item = dict(slot, grip_width=g["grip_width"], T_world=T)
-            try:
-                self.arm.pick(g["pose"], g["approach_dir"], fragile=item.fragile, approach_dist=g["approach_dist"],
-                              lift=g["lift"], joint_approach=True, open_width=g["open_width"])
-            except MotionError as e:
-                print(f"  🛑 {name}: 집기 동작 실패 — {e}")
-                self.arm.target_item = self.arm.held = None
-                self.shelf.put_back(slot)
-                self.pp.reserved_spot = None
-                skipped.append((pid, "집기 동작 실패"))
-                self.arm.home()
-                continue
-            self.pp.held_front = g["front"]
-            self.pp.held_grasp_h = g.get("grasp_h")
-            self.pp.held_dir = slot.get("approach")                # 고정 매대에 방향을 적은 상품만 (나머지는 예전 그대로)
-            self.pp.held_height = None if g["front"] else slot["height"]
-            self.pp.held_oriented = not g["front"]
-            try:
-                self.pp.place_in_basket(pid)                         # 실제 코드: 놓기 (세워서 · 눕혀서 · 위에서)
-            except PlaceFailed:                                      # 쥔 채 대기 자세 (또는 그 자리) — 남은 상품은 담지 않음
-                self.text = f"놓기 실패: {name} 쥐고 있음"
-                raise
-            if mode == "lying":
-                self.lying.add(id(self.pp.placed[-1]))
-            done[pid] = done.get(pid, 0) + 1
-            progress(pid, sum(done.values()))
+        done, skipped = run_steps(self, seq, progress)
         self.text = ""
         self.arm.home()
         return done, skipped
+
+    # ---------------------------------------------------------------- 상품 하나: 집기 → 포장 (run_steps 가 부름)
+    def pick_one(self, keyword, pid):
+        """상품 하나를 집는다 → (성공, 못 집은 이유). keyword = 팀원 잡기 코드 이름 (data/vision_labels.json 이 있으면, 없으면 None)
+        지금은 우리 집기 (고정 매대 좌표 · 가상 매대). 나중에 팀원 잡기 코드로 바꿀 자리 — 봉투 자리를 먼저 확보하는 것은 그대로"""
+        from robot.robot_arm import MotionError
+        name = self.info.get(pid, {}).get("name", pid)
+        if self.pp.prepare_basket(pid) is None:                      # 실제 코드: 봉투 자리부터
+            return False, "봉투 자리 없음"
+        self.picked_mode = self.pp.reserved_mode
+        slot = self.shelf.take(pid)
+        if slot is None:
+            self.pp.reserved_spot = None
+            return False, "매대에 없음"
+        item = PP.item_spec(pid, self.info.get(pid))
+        g = self.shelf.grasp(slot, item.fragile)
+        self.before_pick(slot)
+        T = self.W.item_frame_at_grasp(slot, g)
+        self.arm.target_item = dict(slot, grip_width=g["grip_width"], T_world=T)
+        try:
+            self.arm.pick(g["pose"], g["approach_dir"], fragile=item.fragile, approach_dist=g["approach_dist"],
+                          lift=g["lift"], joint_approach=True, open_width=g["open_width"])
+        except MotionError as e:
+            print(f"  🛑 {name}: 집기 동작 실패 — {e}")
+            self.arm.target_item = self.arm.held = None
+            self.shelf.put_back(slot)
+            self.pp.reserved_spot = None
+            self.arm.home()
+            return False, "집기 동작 실패"
+        self.pp.held_front = g["front"]
+        self.pp.held_grasp_h = g.get("grasp_h")
+        self.pp.held_dir = slot.get("approach")                # 고정 매대에 방향을 적은 상품만 (나머지는 예전 그대로)
+        self.pp.held_height = None if g["front"] else slot["height"]
+        self.pp.held_oriented = not g["front"]
+        return True, None
+
+    def pack_one(self, pid):
+        """쥔 상품을 상자(봉투)에 넣는다 — 우리 포장 (세워서 · 눕혀서 · 위에서 · 한 줄 · 다시 잡기). 실패하면 PlaceFailed (쥔 채)"""
+        from robot.robot_arm import PlaceFailed
+        try:
+            self.pp.place_in_basket(pid)
+        except PlaceFailed:                                          # 쥔 채 대기 자세 (또는 그 자리) — 남은 상품은 담지 않음
+            self.text = f"놓기 실패: {self.info.get(pid, {}).get('name', pid)} 쥐고 있음"
+            raise
+        if self.picked_mode == "lying":
+            self.lying.add(id(self.pp.placed[-1]))
 
     def bag(self, cmd, pid=None, count=1):
         if cmd == "new_bag":
@@ -224,6 +226,34 @@ class FixedShelfBackend(SimBackend):
 
     def before_pick(self, slot):
         self.arm.home()                                      # 아는 자세에서 출발 (봉투 → 매대로 바로 가다 칸에 걸리지 않게)
+
+
+# ------------------------------------------------------------------ 상품마다 도는 루프 (집기 → 포장)
+def _keyword(pid):
+    """팀원 잡기 코드 이름 — data/vision_labels.json (웹 계획 브랜치) 이 있으면, 없으면 None"""
+    try:
+        from logic import vision_labels
+    except ImportError:
+        return None
+    return vision_labels.to_keyword(pid)
+
+
+def run_steps(backend, sequence, progress):
+    """담는 순서대로 상품마다 backend.pick_one(keyword, pid) → backend.pack_one(pid) → (넣은 개수, 못 넣은 [(pid, 이유)])
+    나중에 pick_one 만 팀원 잡기 코드로 바꾸면 됨. 못 집은 상품은 건너뛰고 다음 상품 (큰 상품 하나 때문에 나머지를 포기하지 않게).
+    놓기 실패(PlaceFailed)는 그대로 올려 보냄 (멈춤)"""
+    done, skipped = {}, []
+    for pid in sequence:
+        backend.text = f"{sum(done.values()) + 1}/{len(sequence)} {pid}"
+        progress(pid, sum(done.values()), current=True)
+        ok, why = backend.pick_one(_keyword(pid), pid)
+        if not ok:
+            skipped.append((pid, why))
+            continue
+        backend.pack_one(pid)
+        done[pid] = done.get(pid, 0) + 1
+        progress(pid, sum(done.values()))
+    return done, skipped
 
 
 def _bag_command(pp, cmd, pid, count):
