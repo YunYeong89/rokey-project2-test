@@ -4,7 +4,8 @@
 로봇 서버(robot_server.py)는 그 순서를 그대로 쓰고(LLM 을 다시 부르지 않음), 순서를 정한 직후 팀원 잡기 코드용 키워드를 내보냅니다.
 
 ## 연결 테스트 (다른 노트북 · 로봇 PC) — 임시 브랜치 `wip/order-keywords`
-⚠️ **robot_server.py 는 켜지 않기** — 켜면 이 주문으로 우리 집기 코드도 팔을 움직입니다. 웹 · 받는 쪽만 켭니다.
+⚠️ **robot_server.py 는 반드시 `--keywords-only` 로만** — 옵션 없이 켜면 이 주문으로 우리 집기 코드가 팔을 움직입니다.
+`--keywords-only` 는 팔 · 카메라를 만들지 않고 웹에 진행 상태(완료)만 돌려줍니다. **안 켜면 웹 주문이 "재고 확인 중" 에서 멈춤** (로봇 상태를 기다림).
 
 ```bash
 # 0. 받기 (저장소 폴더에서) — 이미 받았으면: git checkout feature/order-keywords && git pull origin wip/order-keywords
@@ -19,6 +20,9 @@ export ROS_DOMAIN_ID=70                     # 웹 · 받는 쪽 · 확인 터미
 
 # 터미널 1: 웹 (--mock · --demo · --replay 없이)
 cd pickup_web && python3 web_server.py --https
+
+# 터미널 1-2: 로봇 서버 — 키워드만 (팔 · 카메라 없음, 웹에 "완료" 상태를 돌려줌)
+cd pickplace_LLM/pickplace_sam3 && python3 robot_server.py --keywords-only --priority weight
 #   시작 로그에 "ROS2 연결 실패 ... -> 데모 모드로 전환" 이 나오면 ROS 가 안 켜진 것 (source 확인)
 #   --https 인증서(cert.pem · key.pem)가 없으면 서버가 mkcert 명령을 출력하고 끝남 (pickup_web/README.md)
 
@@ -69,7 +73,7 @@ colcon build --packages-select rokey_interfaces
 source install/setup.bash          # 웹 · 서비스 서버를 켜는 터미널마다 (안 하면 웹은 서비스를 안 부름)
 ```
 
-확인 순서 (같은 ROS_DOMAIN_ID, **robot_server.py 는 켜지 않기**)
+확인 순서 (같은 ROS_DOMAIN_ID, **robot_server.py 는 `--keywords-only` 로만**)
 ```bash
 # 터미널 1: 가짜 서비스 서버 (팀원 코드 대신)
 source /opt/ros/jazzy/setup.bash && source ros_pkgs/install/setup.bash && export ROS_DOMAIN_ID=70
@@ -77,6 +81,9 @@ python3 pickplace_LLM/pickplace_sam3/tools/keywords_service_dummy.py
 # 터미널 2: 웹
 source /opt/ros/jazzy/setup.bash && source ros_pkgs/install/setup.bash && export ROS_DOMAIN_ID=70
 cd pickup_web && python3 web_server.py --https
+# 터미널 3: 로봇 서버 키워드만 (없으면 웹 주문이 "재고 확인 중" 에서 멈춤)
+source /opt/ros/jazzy/setup.bash && source ros_pkgs/install/setup.bash && export ROS_DOMAIN_ID=70
+cd pickplace_LLM/pickplace_sam3 && python3 robot_server.py --keywords-only --priority weight
 # 웹에서 콜라 2 · 컵라면 1 주문하기 → 터미널 1 에: [dummy] 주문 N: ['coke', 'coke', 'cupnoodle']
 #   웹 로그: [web] ✅ 주문 N 잡기 키워드 [...] → ok: 3개 받음
 # 명령줄로 직접 부르기
