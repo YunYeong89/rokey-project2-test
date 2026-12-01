@@ -168,8 +168,22 @@ def test_unreachable_box_is_skipped_before_picking(monkeypatch):
 
 
 def test_horizontal_only_items_are_skipped(monkeypatch):
+    monkeypatch.setattr(config, "REGRASP", False)                  # 탁자에서 다시 잡기를 끄면 예전처럼
     arm, pp = make()
     assert pp.prepare_basket("pineapple") is None                  # 정면으로만 쥐고 눕힐 수 없음 → 벽 위에서 떨어뜨리지 않고 건너뜀
+
+
+def test_horizontal_only_item_regrasped_on_table():
+    """(box_extra) 정면으로만 쥐는 파인애플 → 탁자에 세워 놓고 위에서 다시 잡아 수직으로 넣는 자리"""
+    arm, pp = make()
+    assert pp.prepare_basket("pineapple") is not None and pp.reserved_mode == "regrasp"
+
+
+def test_real_arm_regrasp_needs_taught_stage(monkeypatch):
+    """실제 팔은 다시 잡는 곳을 티칭하지 않으면 다시 잡지 않음 → 예전처럼 건너뜀"""
+    monkeypatch.setattr(config, "STAGE_TAUGHT", False)
+    arm, pp = real()
+    assert pp.prepare_basket("pineapple") is None
 
 
 def test_box_under_ready_pose_is_refused(monkeypatch):
@@ -288,7 +302,8 @@ def real(taught=True):
     return arm, pp
 
 
-def test_real_arm_class_places_and_never_crosses_walls():
+def test_real_arm_class_places_and_never_crosses_walls(monkeypatch):
+    monkeypatch.setattr(config, "BOX_CAN_ROW", False)              # 캔 한 줄(밀기)을 끄고 가운데에 눕혀 놓기만
     arm, pp = real()
     assert arm.guard is not None and abs(arm.guard.L - config.GRIPPER_LENGTH) < 1
     assert pp.prepare_basket("cola") is not None
@@ -302,6 +317,18 @@ def test_real_arm_class_places_and_never_crosses_walls():
     assert down[:2] == pytest.approx(up[:2]) and up[2] > BW.rim_z() + 30 and down[2] < 80
     assert arm.gripper.calls[-1] == 76                              # 66 + 10mm 만 벌림
     assert arm.guard.held is None
+
+
+def test_real_arm_class_row_pushes_can_to_wall():
+    """(box_extra) 콜라 한 줄: 가운데 근처에 눕혀 놓은 뒤 닫은 손가락(0mm)으로 벽까지 밀고, 기록은 벽 쪽 자리"""
+    arm, pp = real()
+    assert pp.prepare_basket("cola") is not None and pp.box_spot.get("row") == "push"
+    arm.gripper.open_to(82)
+    pp.held_front = True
+    pp.place_in_basket("cola")
+    assert 76 in arm.gripper.calls and arm.gripper.calls[-1] == 0  # 조금만 벌려 놓고 → 손가락을 닫아 밂
+    rec = pp.placed[-1]
+    assert abs(abs(pp.row[-1]["u"]) - (config.BASKET_SIZE[0] / 2 - 33.0)) < 0.5 and not rec.stackable
 
 
 def test_real_arm_with_untaught_box_is_refused():

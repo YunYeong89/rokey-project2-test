@@ -7,6 +7,7 @@
   python3 robot_server.py --sim --speed 5 --priority weight
   python3 robot_server.py --gripper ros --fixed-shelf   # 실제 팔 + 카메라 없이 직접 잰 매대 좌표 (data/fixed_shelf.json, 인식 준비 전 시험)
   python3 robot_server.py --sim --fixed-shelf           # 그 좌표를 가상 팔 · RViz 로 미리 보기
+  python3 robot_server.py --keywords-only --priority weight   # 팔 없이: 주문 → 담는 순서 → 팀원 잡기 코드 키워드만 (/pick_keywords)
 
 웹과 주고받는 토픽 (std_msgs/String, JSON) — pickup_web/pickup/robot.py 와 같음
   받기  /order {order_id, items, source, stock}  → 재고 확인 → (부족하면 /order_choice 기다림) → LLM 순서 → 집어 담기
@@ -19,6 +20,8 @@
   보내기 /order_status {order_id, state, message, done, total, picked, staff_items, current, plan, skipped, in_bag}
         state: checking → (need_choice) → picking → done / cancelled / error
         /bag_status {req_id, ok, cmd, removed, note, in_bag, returned, error}
+        /pick_keywords {order_id, keywords, sequence_ids, names_ko, source, skipped, reasons, pack_ids}   담는 순서를 정한 직후
+                       (팀원 잡기 코드가 쓸 이름 — data/vision_labels.json, 같은 내용을 data/last_keywords.json 에도)
 """
 import argparse
 import json
@@ -29,14 +32,19 @@ import threading
 import time
 
 import config
+from logic import order_keywords as OK
 from logic import pick_place as PP
 
 TOPIC_MARKERS = "/packing_sim/markers"
+TOPIC_KEYWORDS = "/pick_keywords"
+LAST_KEYWORDS_FILE = os.path.join(config.DATA_DIR, "last_keywords.json")
 FIXED_SHELF_FILE = os.path.join(config.DATA_DIR, "fixed_shelf.json")
 
 
 def bag_counts(pp):
     counts = {}
+    if pp is None:
+        return counts
     for p in pp.placed:
         counts[p.pid] = counts.get(p.pid, 0) + 1
     return counts
@@ -65,7 +73,8 @@ class RealBackend:
 
     def pack(self, items, progress):
         self.pp.on_progress = lambda pid, n: progress(pid, n)
-        done = self.pp.run_order(items)                      # config.PICK_PRIORITY (llm: LLM 순서 → run_nearest)
+        plan, self.preset_plan = getattr(self, "preset_plan", None), None
+        done = self.pp.run_order(items, plan=plan)           # config.PICK_PRIORITY (llm: LLM 순서 → run_nearest). plan: robot_server 가 정한 순서
         return done, list(self.pp.skipped)
 
     def bag(self, cmd, pid=None, count=1):
@@ -119,64 +128,68 @@ class SimBackend:
         return {pid: counts.get(pid, 0) for pid in pids}
 
     def sequence(self, items):
-        if config.PICK_PRIORITY == "llm":
+        plan, self.preset_plan = getattr(self, "preset_plan", None), None   # robot_server 가 정한 순서 (웹 계획 또는 스스로)
+        if plan is None and config.PICK_PRIORITY == "llm":
             plan = PP.llm_order(items, self.info)
+        if plan is not None:
             print("\n".join(PP.describe_plan(plan, self.info)))
             return plan["sequence"], plan
         return PP.order_sequence(items, self.info), None
 
     def pack(self, items, progress):
-        from robot.robot_arm import MotionError, PlaceFailed
         self.pp.ensure_bag()                                  # (카메라가 있을 때만) 집기 전에 봉투 인식
         seq, plan = self.sequence(items)
         self.pp.last_plan = plan
-        done, skipped = {}, []
-        for pid in seq:
-            name = self.info.get(pid, {}).get("name", pid)
-            self.text = f"{sum(done.values()) + 1}/{len(seq)} {pid}"
-            progress(pid, sum(done.values()), current=True)
-            if self.pp.prepare_basket(pid) is None:                  # 실제 코드: 봉투 자리부터
-                skipped.append((pid, "봉투 자리 없음"))
-                continue
-            mode = self.pp.reserved_mode
-            slot = self.shelf.take(pid)
-            if slot is None:
-                self.pp.reserved_spot = None
-                skipped.append((pid, "매대에 없음"))
-                continue
-            item = PP.item_spec(pid, self.info.get(pid))
-            g = self.shelf.grasp(slot, item.fragile)
-            self.before_pick(slot)
-            T = self.W.item_frame_at_grasp(slot, g)
-            self.arm.target_item = dict(slot, grip_width=g["grip_width"], T_world=T)
-            try:
-                self.arm.pick(g["pose"], g["approach_dir"], fragile=item.fragile, approach_dist=g["approach_dist"],
-                              lift=g["lift"], joint_approach=True, open_width=g["open_width"])
-            except MotionError as e:
-                print(f"  🛑 {name}: 집기 동작 실패 — {e}")
-                self.arm.target_item = self.arm.held = None
-                self.shelf.put_back(slot)
-                self.pp.reserved_spot = None
-                skipped.append((pid, "집기 동작 실패"))
-                self.arm.home()
-                continue
-            self.pp.held_front = g["front"]
-            self.pp.held_grasp_h = g.get("grasp_h")
-            self.pp.held_dir = slot.get("approach")                # 고정 매대에 방향을 적은 상품만 (나머지는 예전 그대로)
-            self.pp.held_height = None if g["front"] else slot["height"]
-            self.pp.held_oriented = not g["front"]
-            try:
-                self.pp.place_in_basket(pid)                         # 실제 코드: 놓기 (세워서 · 눕혀서 · 위에서)
-            except PlaceFailed:                                      # 쥔 채 대기 자세 (또는 그 자리) — 남은 상품은 담지 않음
-                self.text = f"놓기 실패: {name} 쥐고 있음"
-                raise
-            if mode == "lying":
-                self.lying.add(id(self.pp.placed[-1]))
-            done[pid] = done.get(pid, 0) + 1
-            progress(pid, sum(done.values()))
+        done, skipped = run_steps(self, seq, progress)
         self.text = ""
         self.arm.home()
         return done, skipped
+
+    # ---------------------------------------------------------------- 상품 하나: 집기 → 포장 (run_steps 가 부름)
+    def pick_one(self, keyword, pid):
+        """상품 하나를 집는다 → (성공, 못 집은 이유). keyword = 팀원 잡기 코드 이름 (data/vision_labels.json, 없으면 None)
+        지금은 우리 집기 (고정 매대 좌표 · 가상 매대). 나중에 팀원 잡기 코드로 바꿀 자리 — 봉투 자리를 먼저 확보하는 것은 그대로"""
+        from robot.robot_arm import MotionError
+        name = self.info.get(pid, {}).get("name", pid)
+        if self.pp.prepare_basket(pid) is None:                      # 실제 코드: 봉투 자리부터
+            return False, "봉투 자리 없음"
+        self.picked_mode = self.pp.reserved_mode
+        slot = self.shelf.take(pid)
+        if slot is None:
+            self.pp.reserved_spot = None
+            return False, "매대에 없음"
+        item = PP.item_spec(pid, self.info.get(pid))
+        g = self.shelf.grasp(slot, item.fragile)
+        self.before_pick(slot)
+        T = self.W.item_frame_at_grasp(slot, g)
+        self.arm.target_item = dict(slot, grip_width=g["grip_width"], T_world=T)
+        try:
+            self.arm.pick(g["pose"], g["approach_dir"], fragile=item.fragile, approach_dist=g["approach_dist"],
+                          lift=g["lift"], joint_approach=True, open_width=g["open_width"])
+        except MotionError as e:
+            print(f"  🛑 {name}: 집기 동작 실패 — {e}")
+            self.arm.target_item = self.arm.held = None
+            self.shelf.put_back(slot)
+            self.pp.reserved_spot = None
+            self.arm.home()
+            return False, "집기 동작 실패"
+        self.pp.held_front = g["front"]
+        self.pp.held_grasp_h = g.get("grasp_h")
+        self.pp.held_dir = slot.get("approach")                # 고정 매대에 방향을 적은 상품만 (나머지는 예전 그대로)
+        self.pp.held_height = None if g["front"] else slot["height"]
+        self.pp.held_oriented = not g["front"]
+        return True, None
+
+    def pack_one(self, pid):
+        """쥔 상품을 상자(봉투)에 넣는다 — 우리 포장 (세워서 · 눕혀서 · 위에서 · 한 줄 · 다시 잡기). 실패하면 PlaceFailed (쥔 채)"""
+        from robot.robot_arm import PlaceFailed
+        try:
+            self.pp.place_in_basket(pid)
+        except PlaceFailed:                                          # 쥔 채 대기 자세 (또는 그 자리) — 남은 상품은 담지 않음
+            self.text = f"놓기 실패: {self.info.get(pid, {}).get('name', pid)} 쥐고 있음"
+            raise
+        if self.picked_mode == "lying":
+            self.lying.add(id(self.pp.placed[-1]))
 
     def bag(self, cmd, pid=None, count=1):
         if cmd == "new_bag":
@@ -224,6 +237,52 @@ class FixedShelfBackend(SimBackend):
 
     def before_pick(self, slot):
         self.arm.home()                                      # 아는 자세에서 출발 (봉투 → 매대로 바로 가다 칸에 걸리지 않게)
+
+
+# ------------------------------------------------------------------ 상품마다 도는 루프 (집기 → 포장)
+def run_steps(backend, sequence, progress):
+    """담는 순서대로 상품마다 backend.pick_one(keyword, pid) → backend.pack_one(pid) → (넣은 개수, 못 넣은 [(pid, 이유)])
+    keyword = 팀원 잡기 코드 이름 (data/vision_labels.json) — 나중에 pick_one 만 팀원 코드로 바꾸면 됨.
+    못 집은 상품은 건너뛰고 다음 상품 (큰 상품 하나 때문에 나머지를 포기하지 않게). 놓기 실패(PlaceFailed)는 그대로 올려 보냄 (멈춤)"""
+    from logic import vision_labels
+    done, skipped = {}, []
+    for pid in sequence:
+        backend.text = f"{sum(done.values()) + 1}/{len(sequence)} {pid}"
+        progress(pid, sum(done.values()), current=True)
+        ok, why = backend.pick_one(vision_labels.to_keyword(pid), pid)
+        if not ok:
+            skipped.append((pid, why))
+            continue
+        backend.pack_one(pid)
+        done[pid] = done.get(pid, 0) + 1
+        progress(pid, sum(done.values()))
+    return done, skipped
+
+
+# ------------------------------------------------------------------ 키워드만 (팔 · 카메라 없음)
+class KeywordsBackend:
+    """--keywords-only: 주문 → 담는 순서 → /pick_keywords 만. 팔 · 그리퍼 · 카메라를 만들지 않으므로 로봇에 명령이 가지 않음
+    (팀원 잡기 코드와 따로 시험할 때). 매대 개수는 웹 장부(stock)를 그대로 믿음"""
+    name = "keywords-only"
+    arm = None
+    pp = None
+
+    def __init__(self):
+        self.products = PP.load_products()
+        self.info = {p["id"]: p for p in self.products}
+        self.stock = {}
+
+    def counts(self, pids):
+        return {pid: int(self.stock.get(pid, 99)) for pid in pids}
+
+    def pack(self, items, progress):
+        raise RuntimeError("--keywords-only 에서는 집지 않습니다")
+
+    def bag(self, cmd, pid=None, count=1):
+        return {"ok": False, "error": "--keywords-only: 봉투 명령은 처리하지 않습니다"}
+
+    def new_bag(self):
+        pass
 
 
 def _bag_command(pp, cmd, pid, count):
@@ -281,6 +340,8 @@ class RobotServer:
         self.pub_status = n.create_publisher(String, "/order_status", 10)
         self.pub_vision = n.create_publisher(String, "/vision_count", 10)
         self.pub_bag = n.create_publisher(String, "/bag_status", 10)
+        self.pub_kw = n.create_publisher(String, TOPIC_KEYWORDS, 10)
+        self.keywords_only = bool(getattr(args, "keywords_only", False))
         n.create_subscription(String, "/order", lambda m: self.jobs.put(("order", json.loads(m.data))), 10)
         n.create_subscription(String, "/order_choice", self.on_choice, 10)
         n.create_subscription(String, "/scan_request", lambda m: self.jobs.put(("scan", {})), 10)
@@ -290,7 +351,9 @@ class RobotServer:
         self.holding = None          # 놓기 실패로 상품을 쥐고 있음 (PlaceFailed) — 직원이 받고 서버를 다시 켤 때까지 일을 받지 않음
         self.choice_evt, self.choice = threading.Event(), None
         self.frame = args.frame
-        if args.sim:
+        if self.keywords_only:                               # 팔 · 카메라 없이 키워드만
+            self.backend = KeywordsBackend()
+        elif args.sim:
             from sensor_msgs.msg import JointState
             from visualization_msgs.msg import Marker, MarkerArray
             from geometry_msgs.msg import Point
@@ -344,6 +407,17 @@ class RobotServer:
     def status(self, **kw):
         self.send(self.pub_status, kw)
 
+    def export_keywords(self, kw):
+        """담는 순서를 팀원 잡기 코드에 — 토픽 /pick_keywords (JSON) + data/last_keywords.json + 터미널 한 줄"""
+        text = json.dumps(kw, ensure_ascii=False)
+        self.pub_kw.publish(self.String(data=text))
+        try:
+            with open(LAST_KEYWORDS_FILE, "w", encoding="utf-8") as f:
+                json.dump(kw, f, ensure_ascii=False, indent=2)
+        except OSError as e:
+            self.node.get_logger().warn(f"{LAST_KEYWORDS_FILE} 저장 실패: {e}")
+        self.node.get_logger().info(OK.describe(kw))
+
     def on_choice(self, msg):
         self.choice = json.loads(msg.data)
         self.choice_evt.set()
@@ -381,11 +455,13 @@ class RobotServer:
                 if kind == "order":
                     if data.get("source", "web") != "voice":      # 웹 주문은 손님마다 봉투가 따로
                         self.backend.new_bag()
+                    if data.get("stock") and isinstance(self.backend, KeywordsBackend):
+                        self.backend.stock = dict(data["stock"])
                     if data.get("stock") and hasattr(self.backend, "shelf"):   # 가상 · 고정 매대: 웹 장부 진열 재고에 맞춤
                         changed = self.backend.shelf.sync(data["stock"])
                         if changed:
                             self.node.get_logger().info("매대 개수를 웹 재고에 맞춤: " + ", ".join(f"{p} {a}→{b}" for p, (a, b) in changed.items()))
-                    self.run_order(data["order_id"], data["items"])
+                    self.run_order(data["order_id"], data["items"], plan=data.get("plan"))
                 elif kind == "scan":
                     self.send(self.pub_vision, self.backend.counts(sorted(self.robot_ids)))
                 elif kind == "bag":
@@ -399,17 +475,21 @@ class RobotServer:
                 elif kind == "bag":
                     self.send(self.pub_bag, {"req_id": data.get("req_id"), "ok": False, "cmd": data.get("cmd"), "error": str(e)})
                 try:
-                    self.backend.arm.home()
+                    if self.backend.arm is not None:
+                        self.backend.arm.home()
                 except Exception:
                     pass
 
     def run_bag(self, data):
         cmd = data.get("cmd")
         reply = self.backend.bag(cmd, data.get("pid"), data.get("count", 1))
-        reply.update(req_id=data.get("req_id"), cmd=cmd, pid=data.get("pid"), in_bag=bag_counts(self.backend.pp))
+        reply.update(req_id=data.get("req_id"), cmd=cmd, pid=data.get("pid"),
+                     in_bag=bag_counts(self.backend.pp) if self.backend.pp is not None else {})
         self.send(self.pub_bag, reply)
 
-    def run_order(self, oid, items):
+    def run_order(self, oid, items, plan=None):
+        """plan: 웹이 주문 때 정해 보낸 담는 순서 (pickup_web) — 있으면 그 순서 그대로 (LLM 을 다시 부르지 않음), 없으면 스스로"""
+        web_plan = plan
         staff = {k: v for k, v in items.items() if v > 0 and k not in self.robot_ids}
         items = {k: v for k, v in items.items() if v > 0 and k in self.robot_ids}
         total = sum(items.values())
@@ -433,6 +513,18 @@ class RobotServer:
                 dst[sub] = dst.get(sub, 0) + (want - have)
         items = {k: v for k, v in items.items() if v > 0}
         total = sum(items.values())
+        info = {p["id"]: p for p in self.backend.products}
+        if web_plan:                                          # 웹 계획 그대로 (개수가 바뀌었으면 남는 것만 + 새 상품은 무게 순서로 뒤에)
+            kw, plan = OK.from_web_plan(web_plan, items, oid, info)
+        else:                                                 # 웹 없이 시험: 스스로 정함 (LLM 은 여기서 한 번)
+            kw, plan = OK.plan_keywords(items, oid, info=info)
+        self.export_keywords(kw)
+        order_ko = OK.describe_ko(kw, info)
+        if self.keywords_only:                                # 키워드만: 우리 집기 · 포장은 하지 않음
+            self.status(order_id=oid, state="done", done=0, total=total, picked={}, staff_items=staff, skipped=[],
+                        keywords=kw["keywords"], message=f"{order_ko} (키워드만 보냄 — 로봇은 집지 않음)")
+            return
+        self.backend.preset_plan = plan                       # 집기도 같은 순서 (LLM 을 다시 부르지 않음)
         picked = {}
         state = {"plan": None}
 
@@ -444,9 +536,10 @@ class RobotServer:
                 picked[pid] = picked.get(pid, 0) + 1
             self.status(order_id=oid, state="picking", current=pid, done=n, total=total, picked=dict(picked),
                         plan=state["plan"], plan_source=(plan or {}).get("source"),
-                        message="상품을 집어서 봉투에 담고 있어요")
+                        message=f"상품을 집어서 봉투에 담고 있어요 — {order_ko}")
 
-        if items and config.BAG_DETECT and self.backend.pp.camera is not None and self.backend.pp.bag_rect is None:
+        pp = self.backend.pp
+        if items and config.BAG_DETECT and pp is not None and pp.camera is not None and pp.bag_rect is None:
             self.status(order_id=oid, state="checking", message="봉투 위치를 확인하고 있어요", done=0, total=total)
         if items:
             done, skipped = self.backend.pack(items, progress)
@@ -455,7 +548,7 @@ class RobotServer:
         msg = "담기 완료! 픽업대에서 가져가세요" if not skipped else \
             "일부만 담았어요 — " + ", ".join(f"{p}({why})" for p, why in skipped)
         self.status(order_id=oid, state="done", done=sum(done.values()), total=total, picked=done, staff_items=staff,
-                    skipped=[list(s) for s in skipped], plan=state["plan"], in_bag=bag_counts(self.backend.pp), message=msg)
+                    skipped=[list(s) for s in skipped], plan=state["plan"], in_bag=bag_counts(pp) if pp is not None else {}, message=msg)
 
     def spin(self):
         # 서버 노드(토픽)는 자기 executor 로 돌린다. 전역 executor 는 작업 스레드의 DSR_ROBOT2 · 그리퍼 호출
@@ -468,7 +561,8 @@ class RobotServer:
         except KeyboardInterrupt:
             pass
         finally:
-            self.backend.arm.shutdown()
+            if self.backend.arm is not None:
+                self.backend.arm.shutdown()
             self.node.destroy_node()
             if self.rclpy.ok():
                 self.rclpy.shutdown()
@@ -489,6 +583,8 @@ def main(argv=None):
     ap.add_argument("--bag-camera", action="store_true",
                     help="(--fixed-shelf) 매대는 잰 좌표로, 봉투만 RealSense 로 인식 (봉투 촬영 자세 티칭 · bringup camera:=true 필요)")
     ap.add_argument("--no-bag-detect", action="store_true", help="봉투 인식을 끄고 티칭한 봉투 자리를 그대로 씀")
+    ap.add_argument("--keywords-only", action="store_true",
+                    help="팔 · 카메라 없이 주문 → 담는 순서 → /pick_keywords (data/last_keywords.json) 만. 우리 집기 · 포장은 안 함")
     args = ap.parse_args(argv)
     if args.no_bag_detect:
         config.BAG_DETECT = False
@@ -504,7 +600,7 @@ def main(argv=None):
     # 고정 매대는 카메라를 안 쓰므로 촬영 자세는 필요 없음 — 봉투 자리 · 내려놓는 곳만
     need = [n for n in config.UNTAUGHT_POSITIONS if not args.fixed_shelf or n in ("봉투 바닥 중심", "내려놓는 곳")
             or (args.bag_camera and n == "봉투 촬영 자세")]
-    if not args.sim and not args.yes and need:
+    if not args.sim and not args.keywords_only and not args.yes and need:
         sys.exit(f"아직 티칭하지 않은 위치: {', '.join(need)} — teach.py 로 티칭하거나 --yes")
     RobotServer(args).spin()
 

@@ -8,6 +8,7 @@ import secrets
 import threading
 
 from .analytics import Analytics
+from .planner import make_plan
 from .catalog import split_items
 from .auth import Accounts
 from .config import HISTORY_FILE, ORDERS_FILE, PICKUP_EXPIRE_MIN, RUNTIME
@@ -118,7 +119,8 @@ class PickupService:
         if not items:
             raise ValueError("담은 상품이 없어요")
         store, orders = self.store, self.orders
-        with store.lock:
+
+        def check():
             if store.status.get("state") in ACTIVE_STATES:
                 raise BusyError("로봇이 다른 주문을 처리 중이에요. 잠시 후 다시 시도해 주세요")
             for pid, n in items.items():
@@ -127,13 +129,21 @@ class PickupService:
                     raise ValueError(f"없는 상품: {pid}")
                 if not p.get("robot") and n > p["stock"]:  # 가상 상품은 카메라 확인이 없으므로 장부로 확인
                     raise ValueError(f"{p['name']} 재고가 부족해요 (남은 {p['stock']}개)")
-            o = orders.new(items, customer_id=customer_id, rec_attrib=rec_attrib or {}, source=source)
+        with store.lock:
+            check()
+        plan = make_plan(items)          # 담는 순서 + 팀원 잡기 키워드 (LLM 최대 PLAN_TIMEOUT 초, lock 밖에서 — 다른 화면이 멈추지 않게)
+        with store.lock:
+            check()                      # 계획을 만드는 동안 다른 주문이 들어왔을 수 있음
+            o = orders.new(items, customer_id=customer_id, rec_attrib=rec_attrib or {}, source=source, plan=plan)
             shelf = {pid: store.get(pid)["stock"] for pid in items if store.get(pid).get("robot")}   # 장부 진열 재고 (가상 매대 맞춤용)
             oid = o["order_id"]
             self.track("order_created", o)   # 분석: 주문 시점 가격·수량 기록
             store.status = {"order_id": oid, "state": "checking", "message": "주문을 로봇에게 보냈어요",
                             "done": 0, "total": sum(split_items(items)[0].values())}
-        self.robot.send_order(oid, items, source, shelf)
+        if plan is not None:
+            self.robot.send_order(oid, items, source, shelf, plan=plan)
+        else:
+            self.robot.send_order(oid, items, source, shelf)
         return o
 
     # ------------------------------------------------------------ 봉투 명령 (음성 "빼줘" · "새 봉투")

@@ -23,18 +23,7 @@ import numpy as np
 from scipy import ndimage
 
 import config
-
-
-@dataclass
-class Item:
-    """넣을 상품 (무게 g, 크기 mm)"""
-    pid: str
-    weight: float
-    length: float
-    width: float
-    height: float
-    fragile: bool = False
-    side_grasp: bool = False   # 정면(수평)으로 쥐는 상품 — 손가락이 위에서 둘레로 내려오지 않음
+from logic.ordering import Item  # noqa: F401 (다시 내보냄 — from logic.basket import Item 그대로)
 
 
 @dataclass
