@@ -1,0 +1,30 @@
+### cola=1
+picking cola 0/1 상품을 집어서 봉투에 담고 있어요
+picking cola 1/1 상품을 집어서 봉투에 담고 있어요
+done  1/1 담기 완료! 픽업대에서 가져가세요
+sec=82
+### pineapple=1
+checking  0/1 매대에서 재고를 확인하고 있어요
+picking pineapple 0/1 상품을 집어서 봉투에 담고 있어요
+done  0/1 일부만 담았어요 — pineapple(봉투 자리 없음)
+sec=5
+### cola=1,pineapple=1
+picking cola 1/2 상품을 집어서 봉투에 담고 있어요
+picking pineapple 1/2 상품을 집어서 봉투에 담고 있어요
+done  1/2 일부만 담았어요 — pineapple(봉투 자리 없음)
+sec=81
+### cola=2,snack_bag=1,egg=1
+picking cola 1/2 상품을 집어서 봉투에 담고 있어요
+picking snack_bag 1/2 상품을 집어서 봉투에 담고 있어요
+done  1/2 일부만 담았어요 — snack_bag(봉투 자리 없음)
+sec=82
+### cola=1,cup_ramen=1
+picking cup_ramen 0/1 상품을 집어서 봉투에 담고 있어요
+picking cup_ramen 1/1 상품을 집어서 봉투에 담고 있어요
+done  1/1 담기 완료! 픽업대에서 가져가세요
+sec=100
+### cup_ramen=1
+checking  0/1 매대에서 재고를 확인하고 있어요
+need_choice  0/1 재고가 부족해요
+done  0/0 담기 완료! 픽업대에서 가져가세요
+sec=4

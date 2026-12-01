@@ -1,0 +1,5 @@
+### cola=2,cup_ramen=1
+picking cola 1/3 상품을 집어서 봉투에 담고 있어요
+picking cup_ramen 1/3 상품을 집어서 봉투에 담고 있어요
+done  1/3 일부만 담았어요 — cola(봉투 자리 없음), cup_ramen(봉투 자리 없음)
+sec=90

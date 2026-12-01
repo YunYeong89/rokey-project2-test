@@ -1,0 +1,18 @@
+{
+  "_설명": "가정 매대 (시뮬레이션 점검용, 실측 아님). 실측 파인애플 칸(fixed_shelf.json: 선반 z 228, 다가가는 방향 -y, y -800)과 같은 판 위에 다른 상품을 x 만 옮겨 둔 것. 실제 팔에 쓰지 말 것",
+  "products": {
+    "pineapple": {"shelf": "upper", "z": 228.0, "grasp_z": 273.89, "approach": [0, -1], "open_width": 110, "slots": [[97.35, -800.0]]},
+    "cola":      {"shelf": "upper", "z": 228.0, "approach": [0, -1], "slots": [[-20, -800], [-110, -800], [-200, -800]]},
+    "cider":     {"shelf": "upper", "z": 228.0, "approach": [0, -1], "slots": [[-290, -800]]},
+    "cup_ramen": {"shelf": "upper", "z": 228.0, "approach": [0, -1], "open_width": 110, "slots": [[200, -800]]},
+    "snack_bag":   {"shelf": "upper", "z": 228.0, "slots": [[0, -650]]},
+    "soap_box":    {"shelf": "upper", "z": 228.0, "slots": [[120, -650]]},
+    "mini_tissue": {"shelf": "upper", "z": 228.0, "slots": [[-120, -650]]},
+    "tuna_can":    {"shelf": "upper", "z": 228.0, "slots": [[240, -650]]},
+    "spam_can":    {"shelf": "upper", "z": 228.0, "slots": [[-240, -650]]},
+    "milk_pack":   {"shelf": "upper", "z": 228.0, "slots": [[0, -560]]},
+    "choco_box":   {"shelf": "upper", "z": 228.0, "slots": [[120, -560]]},
+    "egg_pack":    {"shelf": "upper", "z": 228.0, "slots": [[-150, -560]]},
+    "pepero":      {"shelf": "upper", "z": 228.0, "slots": [[240, -560]]}
+  }
+}

@@ -1,0 +1,30 @@
+### cola=3
+picking cola 2/3 상품을 집어서 봉투에 담고 있어요
+picking cola 3/3 상품을 집어서 봉투에 담고 있어요
+done  3/3 담기 완료! 픽업대에서 가져가세요
+sec=276
+### cola=2,cider=1
+picking cider 2/3 상품을 집어서 봉투에 담고 있어요
+picking cider 3/3 상품을 집어서 봉투에 담고 있어요
+done  3/3 담기 완료! 픽업대에서 가져가세요
+sec=276
+### cola=1,pineapple=1
+picking pineapple 1/2 상품을 집어서 봉투에 담고 있어요
+picking pineapple 2/2 상품을 집어서 봉투에 담고 있어요
+done  2/2 담기 완료! 픽업대에서 가져가세요
+sec=230
+### cola=3,mini_tissue=1
+picking mini_tissue 3/4 상품을 집어서 봉투에 담고 있어요
+picking mini_tissue 4/4 상품을 집어서 봉투에 담고 있어요
+done  4/4 담기 완료! 픽업대에서 가져가세요
+sec=347
+### spam_can=1,soap_box=1,mini_tissue=1
+picking mini_tissue 2/3 상품을 집어서 봉투에 담고 있어요
+picking mini_tissue 3/3 상품을 집어서 봉투에 담고 있어요
+done  3/3 담기 완료! 픽업대에서 가져가세요
+sec=208
+### cola=1,soap_box=1,mini_tissue=1
+picking soap_box 2/3 상품을 집어서 봉투에 담고 있어요
+picking mini_tissue 2/3 상품을 집어서 봉투에 담고 있어요
+done  2/3 일부만 담았어요 — mini_tissue(봉투 자리 없음)
+sec=186

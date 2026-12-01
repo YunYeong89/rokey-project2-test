@@ -1,0 +1,70 @@
+diff -u -r a/config.py b/config.py
+--- a/pickplace_LLM/pickplace_sam3/config.py	2026-12-01 13:51:43.416201649 +0900
++++ b/pickplace_LLM/pickplace_sam3/config.py	2026-12-01 13:51:43.485636222 +0900
+@@ -236,7 +236,10 @@
+ # 카메라가 잰 점은 물건 '겉면'이라, 그리퍼가 감쌀 수 있게 그리퍼 방향(도구 z축)으로 더 들어간다.
+ # (실습 pick_and_place_voice 의 DEPTH_OFFSET=-35, MIN_DEPTH=2 와 같은 값)
+ PICK_DEPTH = 35.0                  # 겉면에서 더 들어가는 거리(mm)
+-MIN_PICK_Z = 2.0                   # 집는 높이 하한(mm) — 바닥·선반에 부딪히지 않게
++MIN_PICK_Z = 2.0                   # 집는 높이(TCP) 절대 하한(mm, base z) — 아래 손가락 끝 기준과 함께 씀
++FINGER_TIP_CLEAR = 3.0             # 위에서 집을 때 손가락 끝을 받침면(매대 칸 · 탁자)에서 띄우는 높이(mm)
++                                   #   TCP 가 아니라 손가락 끝 기준 — RG2 손가락 끝은 쥐는 폭에 따라 TCP 보다 -11(110mm) ~ +33(0mm) 아래
++                                   #   (상품이 이보다 낮으면 TCP 가 윗면보다 위 — 손가락이 상품 아랫부분만 감쌈)
+ APPROACH_DIST = 100.0              # 집기 전 그리퍼 방향 반대쪽으로 떨어져서 접근하는 거리(mm)
+ BASKET_APPROACH = 100.0            # 봉투 위 접근 높이(mm)
+ DEPTH_WINDOW = 7                   # 깊이를 읽을 때 중심 주변 7x7 픽셀의 중간값 사용
+diff -u -r a/logic/box_walls.py b/logic/box_walls.py
+--- a/pickplace_LLM/pickplace_sam3/logic/box_walls.py	2026-12-01 13:51:43.423741403 +0900
++++ b/pickplace_LLM/pickplace_sam3/logic/box_walls.py	2026-12-01 13:51:43.486080017 +0900
+@@ -35,6 +35,16 @@
+     return rim_z() + config.BOX_RIM_CLEAR + max(TIP, float(below))
+ 
+ 
++def tip_below(width):
++    """손가락 끝이 TCP 보다 아래(도구 z)로 내려온 길이 mm — 쥔 폭 width 일 때 (손 모양 표, 닫을수록 길어짐)"""
++    return float(hand_points(round(float(width)))[:, 2].max())
++
++
++def lowest_tcp(surface_z, width):
++    """손가락 끝이 받침면 surface_z 위 FINGER_TIP_CLEAR 에 오는 TCP 높이 (위에서 집을 때 하한)"""
++    return float(surface_z) + tip_below(width) + config.FINGER_TIP_CLEAR
++
++
+ def release_width(item_width):
+     """상자 안에서 놓을 때 벌리는 폭 — 다 벌리면(110mm) 벽에 닿음"""
+     return min(float(item_width) + config.BOX_RELEASE_OPEN, config.GRIPPER_OPEN)
+diff -u -r a/logic/pick_place.py b/logic/pick_place.py
+--- a/pickplace_LLM/pickplace_sam3/logic/pick_place.py	2026-12-01 13:51:43.439409977 +0900
++++ b/pickplace_LLM/pickplace_sam3/logic/pick_place.py	2026-12-01 13:51:43.488570687 +0900
+@@ -433,6 +433,9 @@
+         approach = geometry.tool_z_axis(posx)                # 그리퍼가 향하는 방향
+         grasp = surface + approach * config.PICK_DEPTH        # 겉면에서 그리퍼 방향으로 더 들어감
+         grasp[2] = max(grasp[2], config.MIN_PICK_Z)
++        if approach[2] < -0.9:                               # 위에서: 손가락 끝이 받침면(윗면 - 높이) 위에 오게
++            floor = float(surface[2]) - float(self.held_height or spec_h)
++            grasp[2] = max(grasp[2], box_walls.lowest_tcp(floor, min(self.item(pid).width, config.GRIPPER_OPEN)))
+         pose = [float(grasp[0]), float(grasp[1]), float(grasp[2])] + posx[3:]   # 방향은 촬영 자세에서 시작
+         # 손가락이 상품의 짧은 변을 잡도록 돌린다 (DINO 상자의 가로·세로로 판단) → 봉투에 놓을 때 방향을 맞출 수 있음
+         if approach[2] < -0.9:                               # 위에서 내려다보며 집을 때만
+diff -u -r a/logic/sim_world.py b/logic/sim_world.py
+--- a/pickplace_LLM/pickplace_sam3/logic/sim_world.py	2026-12-01 13:51:43.429574825 +0900
++++ b/pickplace_LLM/pickplace_sam3/logic/sim_world.py	2026-12-01 13:51:43.486675242 +0900
+@@ -13,7 +13,7 @@
+ from scipy.spatial.transform import Rotation
+ 
+ import config
+-from logic import front_grasp
++from logic import box_walls, front_grasp
+ from logic.basket import BasketMap
+ 
+ SHELF_FRONT_X = {"upper": 420.0, "lower": 180.0}       # 칸 앞 끝 (base x, mm) — 아래 칸(탁자)은 위 칸 판 밑에 들지 않게 로봇 쪽에
+@@ -115,7 +115,8 @@
+                                                                 config.GRIPPER_OPEN),
+                     "front": True, "grip_width": slot["width"], "grasp_h": gh}
+         top = slot["z"] + slot["height"]
+-        z = max(top - config.PICK_DEPTH, slot["z"] + config.MIN_PICK_Z)
++        grip = min(slot["width"], config.GRIPPER_OPEN)
++        z = max(top - config.PICK_DEPTH, box_walls.lowest_tcp(slot["z"], grip), slot["z"] + config.MIN_PICK_Z)   # 손가락 끝이 받침면 위
+         return {"pose": [slot["x"], slot["y"], z, 0.0, 180.0, 0.0], "approach_dir": (0.0, 0.0, -1.0),
+                 "approach_dist": config.APPROACH_DIST, "lift": 0.0, "open_width": None, "front": False,
+                 "grip_width": min(slot["width"], config.GRIPPER_OPEN)}

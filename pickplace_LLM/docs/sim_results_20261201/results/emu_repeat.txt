@@ -1,0 +1,45 @@
+### cola=1,cider=1
+picking cider 1/2 상품을 집어서 봉투에 담고 있어요
+picking cider 2/2 상품을 집어서 봉투에 담고 있어요
+done  2/2 담기 완료! 픽업대에서 가져가세요
+sec=204
+### cola=1,pineapple=1
+picking pineapple 1/2 상품을 집어서 봉투에 담고 있어요
+picking pineapple 2/2 상품을 집어서 봉투에 담고 있어요
+done  2/2 담기 완료! 픽업대에서 가져가세요
+sec=223
+### cola=2,cider=1,cup_ramen=1
+picking cup_ramen 3/4 상품을 집어서 봉투에 담고 있어요
+picking cup_ramen 4/4 상품을 집어서 봉투에 담고 있어요
+done  4/4 담기 완료! 픽업대에서 가져가세요
+sec=355
+### cola=1,cider=1
+picking cider 1/2 상품을 집어서 봉투에 담고 있어요
+picking cider 2/2 상품을 집어서 봉투에 담고 있어요
+done  2/2 담기 완료! 픽업대에서 가져가세요
+sec=197
+### cola=1,pineapple=1
+picking pineapple 1/2 상품을 집어서 봉투에 담고 있어요
+picking pineapple 2/2 상품을 집어서 봉투에 담고 있어요
+done  2/2 담기 완료! 픽업대에서 가져가세요
+sec=221
+### cola=2,cider=1,cup_ramen=1
+picking cup_ramen 3/4 상품을 집어서 봉투에 담고 있어요
+picking cup_ramen 4/4 상품을 집어서 봉투에 담고 있어요
+done  4/4 담기 완료! 픽업대에서 가져가세요
+sec=352
+### cola=1,cider=1
+picking cider 1/2 상품을 집어서 봉투에 담고 있어요
+picking cider 2/2 상품을 집어서 봉투에 담고 있어요
+done  2/2 담기 완료! 픽업대에서 가져가세요
+sec=197
+### cola=1,pineapple=1
+picking pineapple 1/2 상품을 집어서 봉투에 담고 있어요
+picking pineapple 2/2 상품을 집어서 봉투에 담고 있어요
+done  2/2 담기 완료! 픽업대에서 가져가세요
+sec=223
+### cola=2,cider=1,cup_ramen=1
+picking cup_ramen 3/4 상품을 집어서 봉투에 담고 있어요
+picking cup_ramen 4/4 상품을 집어서 봉투에 담고 있어요
+done  4/4 담기 완료! 픽업대에서 가져가세요
+sec=348
