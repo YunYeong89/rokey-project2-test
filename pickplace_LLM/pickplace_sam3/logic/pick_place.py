@@ -26,7 +26,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 import config
-from logic import box_walls, front_grasp, neighbors
+from logic import box_extra, box_walls, front_grasp, neighbors
 from logic.basket import BasketMap, Item, Placed
 from vision import geometry
 from vision.detector import draw
@@ -196,6 +196,7 @@ class PickPlace:
         self.info = {p["id"]: p for p in products}
         self.reserved_spot = None       # prepare_basket 이 찾아 둔 상품 자리
         self.placed = []                # 우리가 봉투에 넣은 물건 기록 [Placed] — 쌓기 규칙에 사용
+        self.row = []                   # 상자에 한 줄로 눕힌 캔 [{pid, u, v, r, placed}] (logic/box_extra.py)
         self.held_height = None         # 매대에서 잰 상품 높이 (mm) — 놓는 높이 계산에 사용
         self.held_oriented = False      # 손가락이 상품 짧은 변을 잡았는지 (봉투에서 방향을 맞출 수 있는지)
         self.held_front = False         # 정면(수평)으로 쥐고 있는지 → 봉투에도 수평 그대로 놓음
@@ -229,6 +230,7 @@ class PickPlace:
     def new_bag(self):
         """새 봉투로 바꿨을 때 — 넣은 물건 기록을 비운다"""
         self.placed = []
+        self.row = []                   # 상자에 한 줄로 눕힌 캔 (logic/box_extra.py)
         self.reserved_spot = None
         self.bag_rect = None            # 다음 담기 전에 새 봉투를 다시 인식
 
@@ -261,6 +263,8 @@ class PickPlace:
             rel = front_grasp.lying_release(spot, item, None)
             pose, below, w = rel.pose, item.height / 2, item.width
         else:
+            if height is None and mode == "regrasp":                    # 탁자에서 다시 쥔 높이 (TCP = 윗면 - PICK_DEPTH 로 맞춤)
+                height = box_extra.regrasp_h(item) + config.PICK_DEPTH
             h = item.height if height is None else height
             z = config.BASKET_CENTER[2] + spot.base + max(h - config.PICK_DEPTH, 0.0) + config.DROP_CLEARANCE
             pose = turn_to([spot.x, spot.y, z] + list(config.BASKET_CENTER[3:]), config.BASKET_YAW + (0.0 if spot.rotated else 90.0))
@@ -740,6 +744,12 @@ class PickPlace:
     def _place_front_box(self, pid, item, spot, mode, name):
         """정면으로 쥔 캔 · 컵라면을 단단한 상자에: 손을 수직으로 세워 눕혀 놓음"""
         from robot.robot_arm import MotionError
+        plan = getattr(self, "box_spot", None)
+        if mode == "lying" and plan and plan.get("row") and plan.get("pid") == pid:      # 캔 한 줄 (box_extra)
+            self.held_front, self.held_grasp_h, self.held_dir = False, None, None
+            return box_extra.place_row(self, pid, item, plan, name)
+        if mode == "regrasp":                                                           # 탁자에 놓고 위에서 다시 잡기
+            return box_extra.place_regrasp(self, pid, item, spot, name)
         self._box_hold(item, True)
         lying = front_grasp.lying_item(item)
         got = self._box_choose(lying, spot, "lying") if mode == "lying" else None
@@ -792,11 +802,19 @@ class PickPlace:
         if box_walls.active():
             self.use_box_guard()
             ways = [w for w in ways if w[1] in ("top", "lying")]       # 수평 손은 벽 안에 못 들어가고, 벽 위에서 떨어뜨리지도 않음
+            if pid and self.item(pid).side_grasp and box_extra.regrasp_allowed(self.arm):
+                ways.append((box_extra.top_item(self.item(pid)), "regrasp"))   # 마지막 방법: 탁자에 놓고 위에서 다시 잡기
             if not ways:
                 print(f"    [basket] {self.info.get(pid, {}).get('name', pid)}: 상자 벽 때문에 넣는 방법이 없습니다 (눕힐 수 없는 정면 집기 상품)")
                 return None
         bm = self.scan_basket()
         self.basket_map = bm
+        if box_walls.active() and pid:                                  # 캔 한 줄 (첫째는 벽까지 밂) — 상자에 한 줄 캔만 있을 때
+            rp = box_extra.row_plan(self, pid, self.item(pid))
+            if rp is not None:
+                self.box_spot, self.reserved_mode, self.reserved_spot = rp, "lying", rp["spot"]
+                print(f"    [basket] 상품 자리: ({rp['spot'].x:.0f}, {rp['spot'].y:.0f}) — 한 줄로 눕혀서 ({rp['row']})")
+                return rp["spot"]
         tries = [(limit, k, item, mode) for limit in (config.CONTAINER_DEPTH, config.CONTAINER_MAX)
                  for k, (item, mode) in enumerate(ways)]                  # 평소 높이(150mm)에서 모든 방법 → 그다음 최대(200mm)
         for limit, k, item, mode in tries:

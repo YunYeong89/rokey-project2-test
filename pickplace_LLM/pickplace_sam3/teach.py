@@ -6,6 +6,7 @@
   - 봉투바닥      : 그리퍼를 아래로 향하게 하고 끝을 봉투 바닥 '중심'에 댄 자세 → 좌표(get_current_posx)
                     (z = 바닥 높이, 그리퍼 방향 = 봉투 안에서 집고 놓을 방향)
   - 내려놓는곳    : (LLM "빼기") 봉투에서 꺼낸 상품을 놓을 첫째 자리 — 그리퍼를 아래로, 끝을 탁자 면에 댄 자세 → 좌표
+  - 다시잡는곳    : (상자) 정면으로 쥔 상품을 세워 놓고 위에서 다시 쥘 탁자 빈자리 — 그리퍼를 아래로, 끝을 탁자 면에 → 좌표
   봉투 안쪽 크기는 config.BASKET_SIZE, 깊이는 CONTAINER_DEPTH(150mm), 기울어짐은 BASKET_YAW 에 직접 적는다.
 
   source ~/cobot2_ws/install/setup.bash
@@ -21,7 +22,7 @@ import DR_init
 
 import config
 
-BASKET_VIEW, BASKET_FLOOR, RETURN = "봉투촬영", "봉투바닥", "내려놓는곳"
+BASKET_VIEW, BASKET_FLOOR, RETURN, STAGE = "봉투촬영", "봉투바닥", "내려놓는곳", "다시잡는곳"
 
 
 def main():
@@ -40,7 +41,8 @@ def main():
     labels = {**{s: f"'{s}' 매대 촬영 자세" for s in config.VIEW_POSES},
               BASKET_VIEW: "봉투 촬영 자세 (봉투 바로 위에서 안쪽 전체가 보이게)",
               BASKET_FLOOR: "봉투 바닥 중심 (그리퍼 끝을 봉투 바닥 중심에, 아래를 향하게)",
-              RETURN: "꺼낸 상품 내려놓는 첫째 자리 (그리퍼 끝을 탁자 면에, 아래를 향하게)"}
+              RETURN: "꺼낸 상품 내려놓는 첫째 자리 (그리퍼 끝을 탁자 면에, 아래를 향하게)",
+              STAGE: "다시 잡는 곳 — 상자 · 매대와 떨어진 탁자 빈자리 (그리퍼 끝을 탁자 면에, 아래를 향하게)"}
     for name in sys.argv[1:] or list(labels):
         if name not in labels:
             print(f"알 수 없는 이름: {name} (사용 가능: {', '.join(labels)})")
@@ -51,7 +53,10 @@ def main():
         if answer == "s":
             continue
         joints = [round(float(v), 3) for v in get_current_posj()]
-        if name == RETURN:
+        if name == STAGE:
+            data["stage_spot"] = [round(float(v), 3) for v in get_current_posx()[0]]
+            print(f"  저장: 다시 잡는 곳 = {data['stage_spot']}")
+        elif name == RETURN:
             data["return_spot"] = [round(float(v), 3) for v in get_current_posx()[0]]
             print(f"  저장: 내려놓는 곳 = {data['return_spot']}")
         elif name == BASKET_FLOOR:

@@ -191,6 +191,9 @@ def world_markers(shelf, placed, lying_ids, held=None, tcp=None, status=""):
                         "scale": (du / 1000, dv / 1000, h / 1000), "color": color})
         out.append({"ns": "bag_labels", "id": i, "type": "text", "pos": (pos[0], pos[1], fz + p.top / 1000 + 0.02),
                     "scale": (0, 0, 0.018), "color": COLORS["text"], "text": f"{i + 1}.{p.pid}"})
+    for i in range(len(placed), 40):                                  # 새 봉투 · 꺼내기로 줄어든 상품 마커는 지움 (안 지우면 예전 상품이 남아 보임)
+        out.append({"ns": "bag_items", "id": i, "type": "delete"})
+        out.append({"ns": "bag_labels", "id": i, "type": "delete"})
     if held is not None and tcp is not None:                          # 쥔 상품 (그리퍼를 따라 움직임)
         M = tcp @ held["T_tcp_item"]
         t, sc = _shape(held["pid"], held["length"], held["width"], held["height"])

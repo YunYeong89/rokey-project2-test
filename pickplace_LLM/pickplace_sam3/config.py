@@ -207,6 +207,29 @@ BOX_ITEM_MARGIN = 2.0              # 쥔 상품과 벽 사이 최소 거리 (상
 BOX_GUARD_MARGIN = 4.0             # 움직이기 전 검사에서 이보다 가까워지면 움직이지 않음
 BOX_MAX_RAISE = 30.0               # 낮은 상품은 손목 카메라가 벽 윗면에 닿으므로, 깨지지 않는 상품을 이만큼까지 더 위에서 놓음 (mm)
 BOX_RELEASE_OPEN = 10.0            # 상자 안에서 놓을 때 상품 폭보다 더 벌리는 폭 (다 벌리면 벽에 닿음)
+# --- 상자에 캔 한 줄 (logic/box_extra.py, sim/motion_plan.py 의 '콜라 3개 한 줄' 을 실제 코드로)
+#   캔을 상자 짧은 변(150)과 나란히 눕혀 긴 변(200) 방향으로 3개: 첫째는 놓고 닫은 손가락으로 벽까지 밀기 → 둘째는 반대쪽 →
+#   셋째는 두 캔 사이 홈 위에서 놓아 내려앉힘 (내려앉는 모양은 sim 과 같이 사람이 해 보고 확인한 배치)
+BOX_CAN_ROW = os.environ.get("PICKPLACE_CAN_ROW", "1") != "0"
+ROW_CANS = {"cola", "cider"}       # 한 줄로 넣는 캔 (지름 x 3 이 상자 긴 변 안에 들어가야 함)
+ROW_HAND_MARGIN = 5.0              # 줄을 만들 때 손 ↔ 벽 최소 거리 (sim ROW_WALL)
+ROW_OFFSETS = (28.0, 22.0, 16.0)   # 첫째 · 둘째 캔을 놓는 자리: 상자 가운데에서 긴 변 방향 거리 → 거기서 벽까지 밂
+                                   #   (손 · 손목 카메라가 벽에 안 닿는 곳은 가운데 ±28mm 안뿐 — box_walls 손 모양 표로 확인)
+ROW_PLACE_UP = (0.0, 4.0, 8.0, 12.0, 16.0)   # 눕혀 놓을 때 바닥 위 5mm 보다 더 띄우는 높이 후보 (손목 카메라가 벽 윗면 위로)
+ROW_PUSH_TIP = (25.0, 35.0, 45.0, 52.0)   # 밀 때 손가락 끝 높이 후보 (바닥 위 mm) — 캔(지름 66) 중심보다 높으면 어깨를 밀어 굴림
+ROW_CAN_CLEAR = 3.0               # 손 · 손가락 ↔ 이미 놓은 캔 최소 거리 (밀기 경로 · 놓는 자세)
+ROW_PUSH_GAP = 6.0                 # 밀기 시작할 때 손가락과 캔 사이
+ROW_SETTLE_UP = 4.0                # 셋째 캔: 두 캔에 얹힌 높이보다 이만큼 위에서 놓음
+ROW_FINGER_CLEAR = 3.0             # 셋째 캔을 놓을 때 손가락 끝 ↔ 아래 캔 윗면 최소 거리
+# --- 탁자에 놓고 위에서 다시 잡기 — 정면으로 쥔 상품을 상자에 넣을 방법이 없을 때 (파인애플, 눕히기가 안 되는 캔 · 컵라면)
+#   다시잡는곳(탁자 빈자리)에 쥔 방향 그대로 세워 놓고 → 손을 수평으로 빼고 → 위에서 다시 쥐어 → 상자에 수직으로
+#   실제 팔: teach.py 다시잡는곳 을 티칭해야 함 (안 하면 다시 잡지 않고 건너뜀)
+REGRASP = os.environ.get("PICKPLACE_REGRASP", "1") != "0"
+STAGE_SPOT = [330.0, 200.0, 0.0, 0.0, 180.0, 0.0]   # 예시값 — 손가락 끝을 탁자 면에 댄 자세 (상자 · 매대 · 내려놓는 곳과 떨어진 곳)
+STAGE_CLEARANCE = 3.0              # 탁자에 세울 때 상품 바닥을 탁자 위 이만큼에서 놓음
+STAGE_BACK = 130.0                 # 놓은 뒤 손을 수평으로 빼는 거리
+REGRASP_GRASP_H = {"pineapple": 45.0}   # 위에서 다시 쥘 때 TCP 높이 (상품 바닥에서 mm) — 없으면 윗면에서 PICK_DEPTH 아래
+                                   #   파인애플: 잎이 아니라 아래 원통을 쥠 (고정 매대 grasp_z 와 같은 높이)
 
 
 # ==================================================================== 5. 집기
@@ -353,7 +376,7 @@ def products_file():
 
 def _load_taught_positions():
     """positions.json 이 있으면 예시 좌표를 덮어쓴다. 티칭된 이름 집합을 돌려준다."""
-    global BASKET_VIEW_POSE, BASKET_CENTER, BASKET_YAW, RETURN_SPOT
+    global BASKET_VIEW_POSE, BASKET_CENTER, BASKET_YAW, RETURN_SPOT, STAGE_SPOT
     taught = set()
     if not os.path.exists(POSITIONS_FILE):
         return taught
@@ -374,9 +397,13 @@ def _load_taught_positions():
     if data.get("return_spot"):
         RETURN_SPOT = [float(v) for v in data["return_spot"]]
         taught.add("내려놓는 곳")
+    if data.get("stage_spot"):
+        STAGE_SPOT = [float(v) for v in data["stage_spot"]]
+        taught.add("다시 잡는 곳")
     return taught
 
 
 _TAUGHT = _load_taught_positions()
 UNTAUGHT_POSITIONS = [n for n in [f"촬영 자세({s})" for s in VIEW_POSES] + ["봉투 촬영 자세", "봉투 바닥 중심", "내려놓는 곳"]
                       if n not in _TAUGHT]
+STAGE_TAUGHT = "다시 잡는 곳" in _TAUGHT   # (선택) 안 하면 실제 팔은 탁자에서 다시 잡지 않음 — UNTAUGHT_POSITIONS 에는 넣지 않음 (서버 시작을 막지 않게)

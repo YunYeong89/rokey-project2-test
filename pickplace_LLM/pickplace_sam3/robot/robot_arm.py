@@ -42,6 +42,17 @@ def _offset(pose, vector, dist):
     return moved
 
 
+def _wrap_near(q, ref, lim=360.0):
+    """J1 · J4 · J6 (±360°) 를 ref 와 가장 가까운 같은 각으로 (예: 지금 90° 인데 해가 -270° 면 90°)"""
+    out = list(q)
+    for k in (0, 3, 5):
+        while out[k] - ref[k] > 180.0 and out[k] - 360.0 >= -lim:
+            out[k] -= 360.0
+        while out[k] - ref[k] < -180.0 and out[k] + 360.0 <= lim:
+            out[k] += 360.0
+    return out
+
+
 def _setup_dr_init(DR_init, node):
     # 주의: 클래스 안에서 DR_init.__dsr__id 처럼 쓰면 파이썬 name mangling 때문에
     # DR_init._DoosanArm__dsr__id 로 바뀌어 DSR_ROBOT2 가 노드를 못 찾는다 → 클래스 밖 함수에서 설정
@@ -212,6 +223,7 @@ class DoosanArm:
             q = [float(v) for v in q] if q is not None else []
             if len(q) != 6 or any(abs(v) > 360 for v in q):
                 continue
+            q = _wrap_near(q, now)            # J1 · J4 · J6 는 ±360° — 같은 자세 중 지금과 가까운 각 (안 하면 손목이 한 바퀴 돎)
             cost = sum(abs(a - b) for a, b in zip(q, now))
             # 특이점 근처 해는 뒤로 미룸: 팔꿈치를 거의 다 편 자세(|J3| 작음)·손목 J5≈0 — 거기서 직선 이동하면 멈춤
             #   (시뮬: 봉투 위 (118, 602) 에서 가장 가까운 해가 J3=3° 라 수직으로 내려가다 43mm 못 미쳐 멈춤)
