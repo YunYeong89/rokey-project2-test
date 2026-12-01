@@ -414,15 +414,22 @@ function readMy(){try{const o=JSON.parse(localStorage.getItem(MY_KEY)||"null");r
 function updateMyBtn(){$("#myPickup").hidden=!my}
 function forgetMy(){my=null;saveMy();updateMyBtn()}
 
+let ordering=false;                              // 주문을 보내는 중 (두 번 눌러 주문이 두 개 생기지 않게)
 $("#orderBtn").addEventListener("click",async()=>{
+  const btn=$("#orderBtn");
+  if(ordering) return;
   const items=Object.fromEntries(Object.entries(cart).filter(([,v])=>v>0));
   const ra=Object.fromEntries(Object.entries(attrib).filter(([k])=>items[k]));  // 추천을 눌러 담은 상품만
+  ordering=true;btn.disabled=true;
+  $("#ov").classList.add("on");                  // 누르자마자 진행 창 (서버 응답 · 담는 순서 계획을 기다리지 않음)
+  renderStatus({state:"checking",message:"주문을 보내고 있어요"});
   try{const r=await API.order(items,ra);
     attrib={};
     my={order_id:r.order_id,client_secret:r.client_secret};
     if(API===Server) saveMy();  // 브라우저 데모는 새로고침하면 사라지므로 저장 안 함
     updateMyBtn();openMy();
-  }catch(e){toast(e.message)}
+  }catch(e){$("#ov").classList.remove("on");toast(e.message)}
+  finally{ordering=false;btn.disabled=!Object.values(cart).some(v=>v>0)}   // 버튼은 장바구니대로 (342행 규칙)
 });
 $("#myPickup").addEventListener("click",()=>my?openMy():toast("저장된 주문이 없어요"));
 

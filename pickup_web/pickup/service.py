@@ -5,6 +5,7 @@ API(pickup/api)와 로봇 연결(pickup/robot.py)은 이 PickupService 하나만
 """
 import itertools
 import secrets
+import os
 import threading
 
 from .analytics import Analytics
@@ -18,6 +19,7 @@ from .orders import Orders, order_uid
 from .recommender import Recommender
 
 ACTIVE_STATES = ("checking", "picking", "need_choice")   # 로봇이 주문을 처리 중인 상태
+PLAN_ASYNC = os.environ.get("PICKUP_PLAN_ASYNC", "1") != "0"   # 주문 응답 뒤에 계획 · /order (0 이면 응답 전에 — 테스트용)
 
 
 class BusyError(RuntimeError):
@@ -113,6 +115,8 @@ class PickupService:
         return items, rec_id
 
     # ------------------------------------------------------------ 주문 (손님 화면 · 음성 공통)
+    plan_async = PLAN_ASYNC
+
     def place_order(self, items, customer_id=None, rec_attrib=None, source="web"):
         """주문을 만들어 로봇에 보냄 → 주문 dict. 잘못된 주문은 ValueError(메시지), 로봇이 바쁘면 BusyError"""
         items = {k: int(v) for k, v in items.items() if int(v) > 0}
@@ -131,20 +135,38 @@ class PickupService:
                     raise ValueError(f"{p['name']} 재고가 부족해요 (남은 {p['stock']}개)")
         with store.lock:
             check()
-        plan = make_plan(items)          # 담는 순서 + 팀원 잡기 키워드 (LLM 최대 PLAN_TIMEOUT 초, lock 밖에서 — 다른 화면이 멈추지 않게)
-        with store.lock:
-            check()                      # 계획을 만드는 동안 다른 주문이 들어왔을 수 있음
-            o = orders.new(items, customer_id=customer_id, rec_attrib=rec_attrib or {}, source=source, plan=plan)
+            o = orders.new(items, customer_id=customer_id, rec_attrib=rec_attrib or {}, source=source, plan=None)
             shelf = {pid: store.get(pid)["stock"] for pid in items if store.get(pid).get("robot")}   # 장부 진열 재고 (가상 매대 맞춤용)
             oid = o["order_id"]
             self.track("order_created", o)   # 분석: 주문 시점 가격·수량 기록
-            store.status = {"order_id": oid, "state": "checking", "message": "주문을 로봇에게 보냈어요",
+            # 바로 '재고 확인 중' (손님 화면이 주문 직후 진행 창을 띄움). 이 상태라 계획을 만드는 동안 다른 주문은 BusyError
+            store.status = {"order_id": oid, "state": "checking", "message": "담는 순서를 정하고 있어요",
                             "done": 0, "total": sum(split_items(items)[0].values())}
+        if self.plan_async:              # 담는 순서(LLM 최대 PLAN_TIMEOUT 초) → /order 발행은 뒤에서 — 주문 응답을 기다리게 하지 않음
+            threading.Thread(target=self._plan_and_send, args=(oid, items, source, shelf), daemon=True).start()
+        else:
+            self._plan_and_send(oid, items, source, shelf)
+        return o
+
+    def _plan_and_send(self, oid, items, source, shelf):
+        """담는 순서 + 팀원 잡기 키워드를 정해 주문 기록에 넣고 로봇에 보냄 (/order, 잡기 서비스)"""
+        try:
+            plan = make_plan(items)
+        except Exception as e:           # 계획을 못 만들어도 주문은 보냄 (로봇 서버가 스스로 정함)
+            print(f"[web] 주문 {oid} 담는 순서 계획 실패 ({type(e).__name__}: {e}) → 계획 없이 보냄")
+            plan = None
+        with self.store.lock:
+            o = self.orders.get(oid)
+            if o is not None:
+                o["plan"] = plan
+                self.orders.save()
+            st = self.store.status
+            if st.get("order_id") == oid and st.get("state") == "checking":
+                st["message"] = "주문을 로봇에게 보냈어요"
         if plan is not None:
             self.robot.send_order(oid, items, source, shelf, plan=plan)
         else:
             self.robot.send_order(oid, items, source, shelf)
-        return o
 
     # ------------------------------------------------------------ 봉투 명령 (음성 "빼줘" · "새 봉투")
     def bag_command(self, cmd, pid=None, count=1, timeout=300.0):

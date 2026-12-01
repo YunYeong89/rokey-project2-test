@@ -133,6 +133,40 @@ class OrderPlanTest(unittest.TestCase):
         reloaded = json.loads(Path(self.svc.orders.path).read_text(encoding="utf-8"))["orders"][str(o["order_id"])]
         self.assertEqual(reloaded["plan"]["keywords"], ["coke", "coke", "cupnoodle"])
 
+    def test_order_returns_before_plan_and_sends_later(self):
+        """주문 응답은 바로 (손님 화면이 '재고 확인 중' 을 바로 띄움), 담는 순서 계획 · /order 는 뒤에서"""
+        import time
+        from pickup import service as S
+        orig = S.make_plan
+
+        def slow_plan(items):
+            time.sleep(0.5)                                                   # LLM 이 오래 걸리는 것처럼
+            return orig(items)
+        S.make_plan = slow_plan
+        self.svc.plan_async = True
+        try:
+            t0 = time.monotonic()
+            o = self.svc.place_order({"cola": 1, "cup_ramen": 1})
+            self.assertLess(time.monotonic() - t0, 0.3)
+            with self.svc.store.lock:
+                st = dict(self.svc.store.status)
+                self.assertIsNone(self.svc.orders.get(o["order_id"])["plan"])
+            self.assertEqual((st["state"], st["message"]), ("checking", "담는 순서를 정하고 있어요"))
+            self.assertEqual(self.robot.sent, [])
+            with self.assertRaises(S.BusyError):                               # 계획 중에는 다른 주문을 받지 않음
+                self.svc.place_order({"cola": 1})
+            for _ in range(50):
+                if self.robot.sent:
+                    break
+                time.sleep(0.05)
+            self.assertEqual(self.robot.sent[-1]["plan"]["keywords"], ["coke", "cupnoodle"])
+            with self.svc.store.lock:
+                self.assertEqual(self.svc.orders.get(o["order_id"])["plan"]["keywords"], ["coke", "cupnoodle"])
+                self.assertEqual(self.svc.store.status["message"], "주문을 로봇에게 보냈어요")
+        finally:
+            S.make_plan = orig
+            self.svc.plan_async = False
+
     def test_plan_off_sends_without_plan(self):
         os.environ["PICKUP_PLAN_PRIORITY"] = "off"
         self.svc.place_order({"cola": 1})

@@ -2,3 +2,4 @@
 import os
 
 os.environ.setdefault("PICKUP_PLAN_PRIORITY", "weight")
+os.environ.setdefault("PICKUP_PLAN_ASYNC", "0")       # 주문 응답 전에 /order 까지 (기존 테스트가 바로 확인함). 뒤에서 하는 경로는 test_plan.py
