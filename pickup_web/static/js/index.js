@@ -511,10 +511,11 @@ async function restoreMy(){  // 새로고침: 진행 중이거나 수령 대기 
 /* 담는 순서 (웹이 주문 때 정한 계획 — pack_ids: 로봇이 담는 전체 순서) */
 const planText=p=>{const ids=(p&&(p.pack_ids||p.sequence_ids))||[];const m=pmap();
   return ids.length?"담는 순서: "+ids.map(id=>(m[id]&&m[id].name)||id).join(" → "):""};
-const planDetail=p=>{if(!p) return "";const r=(p.reasons||[]).map(x=>`<li>${x.name}${x.keyword?` (${x.keyword})`:""} — ${x.reason}</li>`).join("");
+const KC_TXT={ok:"보냄 ✓",failed:"실패",no_service:"연결 안 됨",timeout:"응답 없음",error:"오류"};
+const planDetail=(p,kc)=>{if(!p) return "";const r=(p.reasons||[]).map(x=>`<li>${x.name}${x.keyword?` (${x.keyword})`:""} — ${x.reason}</li>`).join("");
   const sk=(p.skipped||[]).map(x=>`${x.name} ${x.count}개`).join(", ");
   return `<details class="plan"><summary>${planText(p)} <span class="tag">${p.source}</span></summary>
-    <div class="meta">키워드: ${(p.keywords||[]).join(", ")||"-"}${sk?` · 키워드 없음: ${sk}`:""}${p.llm_error?` · 무게 순서로 바꾼 이유: ${p.llm_error}`:""}</div>
+    <div class="meta">키워드: ${(p.keywords||[]).join(", ")||"-"}${sk?` · 키워드 없음: ${sk}`:""}${p.llm_error?` · 무게 순서로 바꾼 이유: ${p.llm_error}`:""}${kc?` · 잡기 서비스: ${KC_TXT[kc.status]||kc.status}${kc.message?` (${kc.message})`:""}`:""}</div>
     ${r?`<ol>${r}</ol>`:""}</details>`};
 /* 로봇 작업 중 화면 (재고 확인 / 손님 선택 / 담는 중) */
 function renderStatus(s,plan){
@@ -557,7 +558,7 @@ async function loadPickups(){
   let d;try{d=await API.pickups()}catch(e){return}
   $("#pk-sub").textContent=`준비 완료 후 ${d.expire_min}분 지나면 만료`;
   $("#pickups").innerHTML=d.orders.length?d.orders.map(o=>{const exp=o.status==="expired", left=o.expires_at-d.now;
-    return `<tr><td><b>${o.pickup_code}</b>${planDetail(o.plan)}</td><td>${hhmm(o.ready_at)}</td>
+    return `<tr><td><b>${o.pickup_code}</b>${planDetail(o.plan,o.keywords_call)}</td><td>${hhmm(o.ready_at)}</td>
       <td class="n" style="text-align:left;${exp||left<300?"color:var(--danger)":""}">${exp?`${hhmm(o.expires_at)} 만료`:fmtLeft(left)}</td>
       <td class="n">${o.count}</td>
       <td>${exp?`<span class="tag mismatch">만료 · 바구니 정리</span>`:`<span class="tag ok">수령 대기</span>`}</td></tr>`}).join("")

@@ -8,7 +8,7 @@ from ..config import EXPIRED_SHOW_MIN
 from .auth import require_admin
 from .schemas import RestockReq
 
-PICKUP_FIELDS = ("order_id", "pickup_code", "status", "ready_at", "expires_at", "picked", "staff_items", "plan")
+PICKUP_FIELDS = ("order_id", "pickup_code", "status", "ready_at", "expires_at", "picked", "staff_items", "plan", "keywords_call")
 
 
 def build(svc):

@@ -32,6 +32,8 @@ class RobotLink:
         self.node.create_subscription(String, "/bag_status", lambda m: svc.handle_bag_status(json.loads(m.data)), 10)
         self.node.create_subscription(String, "/order_status", lambda m: svc.handle_status(json.loads(m.data)), 10)
         self.node.create_subscription(String, "/vision_count", lambda m: svc.handle_vision(json.loads(m.data)), 10)
+        from .keywords_service import KeywordsCaller                          # 팀원 잡기 코드에 키워드 (ROS2 서비스)
+        self.keywords = KeywordsCaller(self.node, svc.handle_keywords_result)
         threading.Thread(target=rclpy.spin, args=(self.node,), daemon=True).start()
         print("[web] ROS2 로봇 모드")
 
@@ -45,6 +47,9 @@ class RobotLink:
         if plan is not None:
             msg["plan"] = plan
         self._pub(self.pub_order, msg)
+        keywords = getattr(self, "keywords", None)
+        if plan is not None and keywords is not None and keywords.enabled:   # /order 다음에 잡기 키워드 서비스 (비동기)
+            keywords.send(oid, plan.get("keywords") or [])
     def send_choice(self, data):      self._pub(self.pub_choice, data)
     def request_scan(self):           self._pub(self.pub_scan, {"reason": "manual"})
     def send_pickup(self, oid, code): self._pub(self.pub_pickup, {"order_id": oid, "pickup_code": code})

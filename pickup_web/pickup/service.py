@@ -174,6 +174,19 @@ class PickupService:
             wait["reply"] = st
             wait["event"].set()
 
+    # ------------------------------------------------------------ 잡기 키워드 서비스 결과 (RobotLink → KeywordsCaller)
+    def handle_keywords_result(self, oid, result):
+        """주문 기록 keywords_call 에 남기고, 연결 안 됨 · 응답 없음 · 실패면 직원 화면 알림 (주문은 그대로 진행)"""
+        with self.store.lock:
+            o = self.orders.get(oid)
+            if o is not None:
+                o["keywords_call"] = result
+                self.orders.save()
+            if result["status"] == "no_service":
+                self.store.alert("warn", f"잡기 서비스 연결 안 됨 — 주문 {oid} 키워드를 보내지 못함 ({result['service']})")
+            elif result["status"] != "ok":
+                self.store.alert("warn", f"잡기 서비스 {result['status']}: 주문 {oid} — {result['message']}")
+
     # ------------------------------------------------------------ 로봇 -> 웹
     def handle_status(self, st):
         """로봇의 /order_status (RobotLink, MockRobot 이 호출)"""
