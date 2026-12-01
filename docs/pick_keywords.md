@@ -3,6 +3,44 @@
 웹(pickup_web)이 주문을 받을 때 담는 순서를 정해(LLM, 안 되면 무게 순서) 주문 기록에 저장하고 `/order` 에 `plan` 으로 함께 보냅니다.
 로봇 서버(robot_server.py)는 그 순서를 그대로 쓰고(LLM 을 다시 부르지 않음), 순서를 정한 직후 팀원 잡기 코드용 키워드를 내보냅니다.
 
+## 연결 테스트 (다른 노트북 · 로봇 PC) — 임시 브랜치 `wip/order-keywords`
+⚠️ **robot_server.py 는 켜지 않기** — 켜면 이 주문으로 우리 집기 코드도 팔을 움직입니다. 웹 · 받는 쪽만 켭니다.
+
+```bash
+# 0. 받기 (저장소 폴더에서)
+git fetch origin && git checkout -b feature/order-keywords origin/wip/order-keywords
+
+# 터미널마다 먼저 (모든 터미널이 같은 ROS_DOMAIN_ID — 팀은 70번대)
+source /opt/ros/jazzy/setup.bash
+export ROS_DOMAIN_ID=70                     # 웹 · 받는 쪽 · 확인 터미널 모두 같은 번호
+
+# 터미널 1: 웹 (--mock · --demo · --replay 없이)
+cd pickup_web && python3 web_server.py --https
+#   시작 로그에 "ROS2 연결 실패 ... -> 데모 모드로 전환" 이 나오면 ROS 가 안 켜진 것 (source 확인)
+#   --https 인증서(cert.pem · key.pem)가 없으면 서버가 mkcert 명령을 출력하고 끝남 (pickup_web/README.md)
+
+# 터미널 2: /order 확인
+ros2 topic echo /order                      # 웹에서 주문 → "plan": {"keywords": [...]} 확인
+
+# 터미널 3: 받는 쪽 예시 (팀원 잡기 코드 자리)
+cd pickplace_LLM/pickplace_sam3 && python3 tools/order_listener.py
+
+# 웹 없이 보내기 (터미널 4)
+cd pickplace_LLM/pickplace_sam3
+python3 tools/send_order.py cola=2 cup_ramen=1                # 무게 순서로 plan 을 만들어 보냄 (LLM 안 씀)
+python3 tools/send_order.py --keywords coke,coke,cupnoodle    # 키워드 그대로
+python3 tools/send_order.py cola=1 --no-plan                  # plan 없이 (예전 /order 모양)
+```
+- 웹에서 낸 테스트 주문은 **실제 주문 기록에 남습니다** (관리자 화면에서 정리).
+- 웹 LLM 순서를 쓰려면 그 노트북에 OpenAI 키가 필요 (`pickplace_LLM/LLM_sam3/.env` 의 `OPENAI_API_KEY=...` 또는 환경 변수). 없으면 무게 순서 (`source: "weight"`). **키 파일은 git 에 올리지 않기.**
+- 웹 계획 끄기 · 바꾸기: `PICKUP_PLAN_PRIORITY=weight` (LLM 안 씀) / `off` (plan 없이 보냄), `PICKUP_PLAN_TIMEOUT=10`
+
+## 테스트 도구 (`pickplace_LLM/pickplace_sam3/tools/`)
+| 도구 | 하는 일 |
+|---|---|
+| `send_order.py` | 웹 없이 `/order` 를 한 번 보냄. `상품=개수` → 무게 순서로 `plan` 을 만들어 넣음 / `--keywords coke,coke,cupnoodle` → 그 순서 그대로 (`source: "manual"`) / `--no-plan` → plan 없이. 받는 쪽이 연결될 때까지 최대 `--wait` 초(기본 2) 기다린 뒤 보내고, 보낸 JSON 을 출력 |
+| `order_listener.py` | `/order` 를 받아 키워드만 출력 (로봇은 안 움직임). `plan` 이 있으면 `plan.keywords`, 없으면 `items` + `data/vision_labels.json` 으로 (items 순서, 담는 순서 미정). `on_order()` 에 잡기 코드를 붙이면 됨. numpy 없이 돎 |
+
 ## 받는 방법 (팀원 잡기 코드)
 - **ROS 토픽** `/pick_keywords` (`std_msgs/String`, 내용은 JSON 문자열) — 주문마다 한 번, 담는 순서를 정한 직후
 - **파일** `pickplace_LLM/pickplace_sam3/data/last_keywords.json` — 같은 내용, 마지막 주문 것으로 덮어씀
