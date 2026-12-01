@@ -19,6 +19,9 @@
   보내기 /order_status {order_id, state, message, done, total, picked, staff_items, current, plan, skipped, in_bag}
         state: checking → (need_choice) → picking → done / cancelled / error
         /bag_status {req_id, ok, cmd, removed, note, in_bag, returned, error}
+        /pick_keywords {order_id, keywords, sequence_ids, names_ko, source, skipped, reasons, pack_ids}   담는 순서를 정한 직후
+                       (팀원 잡기 코드가 쓸 이름 — data/vision_labels.json, 같은 내용을 data/last_keywords.json 에도)
+  /order 의 plan (웹 pickup_web 이 주문 때 정한 담는 순서) 이 있으면 그 순서 그대로 (LLM 을 다시 부르지 않음), 없으면 스스로
 """
 import argparse
 import json
@@ -29,9 +32,12 @@ import threading
 import time
 
 import config
+from logic import order_keywords as OK
 from logic import pick_place as PP
 
 TOPIC_MARKERS = "/packing_sim/markers"
+TOPIC_KEYWORDS = "/pick_keywords"
+LAST_KEYWORDS_FILE = os.path.join(config.DATA_DIR, "last_keywords.json")
 FIXED_SHELF_FILE = os.path.join(config.DATA_DIR, "fixed_shelf.json")
 
 
@@ -65,7 +71,15 @@ class RealBackend:
 
     def pack(self, items, progress):
         self.pp.on_progress = lambda pid, n: progress(pid, n)
-        done = self.pp.run_order(items)                      # config.PICK_PRIORITY (llm: LLM 순서 → run_nearest)
+        plan, self.preset_plan = getattr(self, "preset_plan", None), None
+        if plan is not None:                                 # robot_server 가 정한 순서 (웹 계획 또는 스스로) — 그 순서로 run_nearest
+            self.pp.use_box_guard()
+            self.pp.ensure_bag()
+            self.pp.last_plan = plan
+            print("\n".join(PP.describe_plan(plan, self.pp.info)))
+            done = self.pp.run_nearest(items, sequence=plan["sequence"])
+        else:
+            done = self.pp.run_order(items)                  # config.PICK_PRIORITY (llm: LLM 순서 → run_nearest)
         return done, list(self.pp.skipped)
 
     def bag(self, cmd, pid=None, count=1):
@@ -119,8 +133,10 @@ class SimBackend:
         return {pid: counts.get(pid, 0) for pid in pids}
 
     def sequence(self, items):
-        if config.PICK_PRIORITY == "llm":
+        plan, self.preset_plan = getattr(self, "preset_plan", None), None   # robot_server 가 정한 순서 (웹 계획 또는 스스로)
+        if plan is None and config.PICK_PRIORITY == "llm":
             plan = PP.llm_order(items, self.info)
+        if plan is not None:
             print("\n".join(PP.describe_plan(plan, self.info)))
             return plan["sequence"], plan
         return PP.order_sequence(items, self.info), None
@@ -281,6 +297,7 @@ class RobotServer:
         self.pub_status = n.create_publisher(String, "/order_status", 10)
         self.pub_vision = n.create_publisher(String, "/vision_count", 10)
         self.pub_bag = n.create_publisher(String, "/bag_status", 10)
+        self.pub_kw = n.create_publisher(String, TOPIC_KEYWORDS, 10)
         n.create_subscription(String, "/order", lambda m: self.jobs.put(("order", json.loads(m.data))), 10)
         n.create_subscription(String, "/order_choice", self.on_choice, 10)
         n.create_subscription(String, "/scan_request", lambda m: self.jobs.put(("scan", {})), 10)
@@ -344,6 +361,16 @@ class RobotServer:
     def status(self, **kw):
         self.send(self.pub_status, kw)
 
+    def export_keywords(self, kw):
+        """담는 순서를 팀원 잡기 코드에 — 토픽 /pick_keywords (JSON) + data/last_keywords.json + 터미널 한 줄"""
+        self.pub_kw.publish(self.String(data=json.dumps(kw, ensure_ascii=False)))
+        try:
+            with open(LAST_KEYWORDS_FILE, "w", encoding="utf-8") as f:
+                json.dump(kw, f, ensure_ascii=False, indent=2)
+        except OSError as e:
+            self.node.get_logger().warn(f"{LAST_KEYWORDS_FILE} 저장 실패: {e}")
+        self.node.get_logger().info(OK.describe(kw))
+
     def on_choice(self, msg):
         self.choice = json.loads(msg.data)
         self.choice_evt.set()
@@ -385,7 +412,7 @@ class RobotServer:
                         changed = self.backend.shelf.sync(data["stock"])
                         if changed:
                             self.node.get_logger().info("매대 개수를 웹 재고에 맞춤: " + ", ".join(f"{p} {a}→{b}" for p, (a, b) in changed.items()))
-                    self.run_order(data["order_id"], data["items"])
+                    self.run_order(data["order_id"], data["items"], plan=data.get("plan"))
                 elif kind == "scan":
                     self.send(self.pub_vision, self.backend.counts(sorted(self.robot_ids)))
                 elif kind == "bag":
@@ -409,7 +436,9 @@ class RobotServer:
         reply.update(req_id=data.get("req_id"), cmd=cmd, pid=data.get("pid"), in_bag=bag_counts(self.backend.pp))
         self.send(self.pub_bag, reply)
 
-    def run_order(self, oid, items):
+    def run_order(self, oid, items, plan=None):
+        """plan: 웹이 주문 때 정해 보낸 담는 순서 (pickup_web) — 있으면 그 순서 그대로 (LLM 을 다시 부르지 않음), 없으면 스스로"""
+        web_plan = plan
         staff = {k: v for k, v in items.items() if v > 0 and k not in self.robot_ids}
         items = {k: v for k, v in items.items() if v > 0 and k in self.robot_ids}
         total = sum(items.values())
@@ -433,6 +462,14 @@ class RobotServer:
                 dst[sub] = dst.get(sub, 0) + (want - have)
         items = {k: v for k, v in items.items() if v > 0}
         total = sum(items.values())
+        info = {p["id"]: p for p in self.backend.products}
+        if web_plan:                                          # 웹 계획 그대로 (개수가 바뀌었으면 남는 것만 + 새 상품은 무게 순서로 뒤에)
+            kw, plan = OK.from_web_plan(web_plan, items, oid, info)
+        else:                                                 # 웹 없이 시험: 스스로 정함 (LLM 은 여기서 한 번)
+            kw, plan = OK.plan_keywords(items, oid, info=info)
+        self.export_keywords(kw)
+        order_ko = OK.describe_ko(kw, info)
+        self.backend.preset_plan = plan                       # 집기도 같은 순서 (LLM 을 다시 부르지 않음)
         picked = {}
         state = {"plan": None}
 
@@ -444,7 +481,7 @@ class RobotServer:
                 picked[pid] = picked.get(pid, 0) + 1
             self.status(order_id=oid, state="picking", current=pid, done=n, total=total, picked=dict(picked),
                         plan=state["plan"], plan_source=(plan or {}).get("source"),
-                        message="상품을 집어서 봉투에 담고 있어요")
+                        message=f"상품을 집어서 봉투에 담고 있어요 — {order_ko}")
 
         if items and config.BAG_DETECT and self.backend.pp.camera is not None and self.backend.pp.bag_rect is None:
             self.status(order_id=oid, state="checking", message="봉투 위치를 확인하고 있어요", done=0, total=total)
