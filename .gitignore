@@ -224,3 +224,9 @@ __marimo__/
 
 # packing_planning: 정리 전이라 git 에서 뺌 (로컬에만 둠)
 packing_planning/
+
+# tools/basket_check: 캡처 데이터 · 결과 그림 (커밋하지 않음)
+tools/basket_check/out/
+tools/basket_check/**/*.npz
+tools/basket_check/**/*.png
+tools/basket_check/**/*.jpg
