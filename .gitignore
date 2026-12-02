@@ -224,3 +224,6 @@ __marimo__/
 
 # packing_planning: 정리 전이라 git 에서 뺌 (로컬에만 둠)
 packing_planning/
+
+# integration/pick_pack_server: 작업 기록 · 원준 pick 출력 (커밋하지 않음)
+integration/pick_pack_server/runtime/

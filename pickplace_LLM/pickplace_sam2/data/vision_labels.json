@@ -7,5 +7,14 @@
     "cup_ramen": "cupnoodle",
     "pepero": "pepero",
     "snack_bag": "bag_snack"
+  },
+  "_clip_instruction_설명": "키워드 → 원준 잡기 코드(vision_project pick --instruction)에 줄 영어 문장. integration/pick_pack_server 가 씀. 원준 코드가 'a photo of a {문장}' 으로 감싸므로 관사(a/an/the) 없이. 없는 키워드는 키워드 그대로. TODO: 실제 매대에서 CLIP 점수로 확인해서 고치기 (지금은 후보)",
+  "clip_instruction": {
+    "coke": "red Coca-Cola can",
+    "pepsi": "blue Pepsi can",
+    "sprite": "white Narangd cider can",
+    "cupnoodle": "red Shin Ramyun cup noodle",
+    "pepero": "Pepero chocolate stick box",
+    "bag_snack": "red and yellow snack bag"
   }
 }
