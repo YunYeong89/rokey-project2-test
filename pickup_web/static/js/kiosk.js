@@ -1,5 +1,5 @@
 const PREFIX = "ROKEY-PICKUP:";
-const RESULT_MS = 3000;        // 결과 화면을 보여 주는 시간
+const RESULT_MS = 3000;        // 결과 화면을 보여 주는 최소 시간 (안내 음성이 나오면 음성이 끝날 때까지)
 const SAME_QR_IGNORE_MS = 6000; // 같은 QR 이 계속 보이면 이 시간 동안은 다시 확인하지 않음
 const SCAN_EVERY_MS = 150;
 const FAIL_TEXT = {
@@ -14,7 +14,8 @@ const FAIL_TEXT = {
 
 const $ = s => document.querySelector(s);
 const video = $("#video"), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", {willReadFrequently: true});
-let names = {}, detector = null, busy = false, last = {text: null, t: 0}, resetTimer = null;
+let names = {}, detector = null, busy = false, last = {text: null, t: 0}, resetTimer = null, resultSeq = 0;
+const Voice = window.KioskVoice;   // js/kiosk_voice.js (없거나 꺼져 있으면 화면만)
 
 setInterval(() => { $("#clock").textContent = new Date().toTimeString().slice(0, 5) }, 1000);
 $("#clock").textContent = new Date().toTimeString().slice(0, 5);
@@ -98,6 +99,30 @@ $("#manual").addEventListener("submit", e => {
   verify("/api/pickup/manual", {pickup_code: code, check}, true);
 });
 
+/* ---------------- 안내 음성 켜기 (아이패드는 화면을 한 번 눌러야 소리가 남 — 카메라는 그 전에도 켜져 있음) */
+function voiceButton() {
+  const b = $("#voiceBtn");
+  b.textContent = Voice.on ? "🔊" : "🔇";
+  b.title = b.ariaLabel = Voice.on ? "안내 음성 끄기" : "안내 음성 켜기";
+}
+if (Voice) {
+  $("#voiceTap").addEventListener("click", () => {
+    Voice.setOn(true);
+    Voice.unlock();
+    Voice.say("start", {always: true});
+    $("#voiceTap").hidden = true;
+    voiceButton();
+  });
+  $("#voiceBtn").addEventListener("click", () => {
+    Voice.setOn(!Voice.on);
+    if (Voice.on) { Voice.unlock(); $("#voiceTap").hidden = true }
+    voiceButton();
+  });
+  voiceButton();
+} else {
+  $("#voiceTap").hidden = true; $("#voiceBtn").hidden = true;
+}
+
 /* ---------------- 서버 확인 + 결과 화면 */
 async function verify(url, body, manual = false) {
   if (busy) return;
@@ -123,32 +148,47 @@ const label = (id, n) => { const p = names[id]; return `${p ? pic(p) + " " + p.n
 function showOk(o) {
   const picked = Object.entries(o.picked || {}), staff = Object.entries(o.staff_items || {});
   const staffTxt = staff.map(([k, n]) => label(k, n)).join(", ");
+  const situation = picked.length ? (staff.length ? "ok_staff" : "ok") : (staff.length ? "staff_only" : "ok");
+  const voice = Voice && (onDuration => Voice.say(situation, {onDuration}).then(ok => ok && Voice.sayCode(o.pickup_code)));
   showResult("ok", `
     <div class="r-icon">✅</div>
     <div class="r-code">${o.pickup_code}</div>
     <div class="r-title">${picked.length ? `바구니 ${o.pickup_code}을 가져가세요` : "수령 확인됐어요"}</div>
     ${picked.length ? `<div class="r-items">${picked.map(([k, n]) => `<span>${label(k, n)}</span>`).join("")}</div>` : ""}
-    ${staff.length ? `<div class="r-staff">🧑‍💼 직원에게 ${staffTxt}를 받아 가세요</div>` : ""}`);
+    ${staff.length ? `<div class="r-staff">🧑‍💼 직원에게 ${staffTxt}를 받아 가세요</div>` : ""}`, true, voice);
 }
 
 function showFail(reason) {
   const [icon, title, msg] = FAIL_TEXT[reason] || FAIL_TEXT.unknown;
-  showResult("fail", `<div class="r-icon">${icon}</div><div class="r-title">${title}</div><div class="r-msg">${msg}</div>`);
+  const situation = FAIL_TEXT[reason] ? reason : "unknown";
+  const voice = Voice && (onDuration => Voice.say(situation, {onDuration}));
+  showResult("fail", `<div class="r-icon">${icon}</div><div class="r-title">${title}</div><div class="r-msg">${msg}</div>`, true, voice);
 }
 
-function showResult(kind, html, autoClose = true) {
+/* 결과 화면: 최소 RESULT_MS, 안내 음성이 나오면 끝날 때까지 (음성이 꺼짐 · 실패면 RESULT_MS 에 닫힘)
+   voice(onDuration) → Promise (kiosk_voice.js say) */
+function showResult(kind, html, autoClose = true, voice = null) {
   busy = true;
-  const el = $("#result");
+  const seq = ++resultSeq, el = $("#result");
   el.className = `result on ${kind}`;
   el.innerHTML = html + (autoClose ? `<div class="r-bar run" style="animation-duration:${RESULT_MS}ms"></div>` : "");
   clearTimeout(resetTimer);
-  if (autoClose) resetTimer = setTimeout(reset, RESULT_MS);
+  if (!autoClose) return;
+  const bar = el.querySelector(".r-bar");
+  const minShown = new Promise(r => { resetTimer = setTimeout(r, RESULT_MS) });
+  let spoken = Promise.resolve(false);
+  try {
+    if (voice) spoken = voice(sec => { bar.style.animationDuration = `${Math.max(RESULT_MS, sec * 1000)}ms` }).catch(() => false);
+  } catch {}
+  Promise.all([minShown, spoken]).then(() => { if (seq === resultSeq) reset(kind) });
 }
 
-function reset() {  // 다시 스캔 대기
+function reset(kind) {  // 다시 스캔 대기 (성공 화면이 닫히면 인사 — 그 사이 새 QR 이 오면 새 결과 음성이 끊고 바꿈)
   $("#result").className = "result";
   $("#code").value = ""; $("#check").value = "";
   busy = false;
+  if (last.text) last.t = Date.now();   // 결과 화면 동안은 QR 을 안 읽으므로, 같은 QR 무시 시간을 닫힌 때부터 다시 셈
+  if (kind === "ok" && Voice) Voice.say("close", {always: true});
 }
 
 startCamera();

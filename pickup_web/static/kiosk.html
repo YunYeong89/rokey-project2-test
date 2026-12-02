@@ -9,6 +9,7 @@
   픽업 키오스크: 손님 휴대폰의 QR(ROKEY-PICKUP:{token})을 카메라로 읽어 /api/pickup/verify 호출.
   카메라는 보안 연결(https)이나 localhost 에서만 열림 -> 가게 PC 에서 http://localhost:8000/kiosk 로 열기.
   QR 인식: 브라우저 기본 BarcodeDetector, 없으면 static/vendor/jsQR.js (인터넷 없이 동작)
+  안내 음성: js/kiosk_voice.js 가 static/sounds/kiosk/*.mp3 재생 (화면을 한 번 눌러야 소리가 남, 🔊 버튼으로 끄기)
 -->
 <link rel="stylesheet" href="css/kiosk.css">
 </head>
@@ -27,6 +28,7 @@
       <video id="video" playsinline muted></video>
       <div class="frame" id="frame"><i></i><div class="scanline"></div></div>
       <div class="camerr" id="camerr"><b>📷 카메라를 열 수 없어요</b><span id="camerrMsg"></span></div>
+      <button class="voice-tap" id="voiceTap" type="button">🔊 화면을 눌러 안내 음성 켜기</button>
     </div>
     <div class="engine" id="engine">카메라 준비 중…</div>
   </section>
@@ -49,8 +51,10 @@
 </main>
 
 <div class="result" id="result"></div>
+<button class="voice-btn" id="voiceBtn" type="button" aria-label="안내 음성 끄기">🔊</button>
 
 <script src="vendor/jsQR.js"></script>
+<script src="js/kiosk_voice.js"></script>
 <script src="js/kiosk.js"></script>
 </body>
 </html>

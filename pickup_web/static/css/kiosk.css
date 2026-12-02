@@ -53,3 +53,10 @@
   @media (max-width:820px){main{grid-template-columns:1fr;overflow:auto}.cam{min-height:300px}.r-code{font-size:80px}.r-title{font-size:34px}}
   /* 상품 사진 (글자 옆, 비율 유지) */
   .pimg-i{width:1.2em;height:1.2em;object-fit:contain;vertical-align:-.25em}
+  /* 안내 음성: 카메라 위 '눌러서 켜기' (반투명, 카메라는 그대로 보임) · 오른쪽 아래 켜기/끄기 */
+  .voice-tap{position:absolute;inset:0;z-index:2;display:flex;align-items:flex-end;justify-content:center;padding-bottom:7%;
+    border:0;background:rgba(0,0,0,.28);color:#fff;font-size:26px;font-weight:800;cursor:pointer;text-shadow:0 2px 8px rgba(0,0,0,.5)}
+  .voice-tap[hidden]{display:none}
+  .voice-btn{position:fixed;right:16px;bottom:16px;z-index:11;width:52px;height:52px;border-radius:50%;border:0;
+    background:rgba(31,42,40,.55);color:#fff;font-size:24px;cursor:pointer;display:grid;place-items:center}
+  .voice-btn[hidden]{display:none}

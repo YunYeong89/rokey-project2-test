@@ -45,7 +45,8 @@ pickup_web/
 ├── static/
 │   ├── index.html         손님 주문 화면(+ 픽업 QR) + 직원 재고·픽업 대기 화면 (탭으로 전환, 직원 탭은 관리자만)
 │   ├── kiosk.html         가게 픽업 키오스크 (/kiosk). 카메라로 QR 인식 또는 번호 입력
-│   ├── css/, js/          화면별 스타일·스크립트 (index.*, kiosk.*)
+│   ├── css/, js/          화면별 스타일·스크립트 (index.*, kiosk.*, kiosk_voice.js 키오스크 안내 음성)
+│   ├── sounds/kiosk/      키오스크 안내 음성 문구(phrases.json)와 mp3 (tools/make_kiosk_voice.py 로 만듦)
 │   ├── vendor/jsQR.js     QR 인식 라이브러리 jsQR 1.4.0 (Apache-2.0). 가게 네트워크가 막혀도 되게 파일로 포함
 │   └── manifest.json, icon.png   휴대폰 "홈 화면에 추가"용 (PWA)
 ├── data/
@@ -217,6 +218,20 @@ verify / manual 실패는 **400** `{"ok": false, "reason": ..., "message": ...}`
    - 관리자 화면 📋 직원 · 재고 위쪽의 **🖥 픽업 키오스크 열기** 링크로도 열 수 있음 (새 탭)
    - 처음 한 번 카메라 권한을 허용. 전체 화면(F11)으로 두면 키오스크처럼 쓸 수 있음
 3. 손님이 휴대폰 QR을 화면의 네모 안에 맞추면 자동으로 수령 처리
+
+**안내 음성** (태블릿 · PC 스피커, 인터넷 없이 재생)
+- 키오스크를 열면 카메라 위에 "🔊 화면을 눌러 안내 음성 켜기" → 한 번 누르면 소리가 켜지고 환영 인사
+  (아이패드 Safari 는 화면을 누르기 전엔 소리를 막음. 누르기 전에도 QR 확인은 그대로, 소리만 없음)
+- 결과 화면은 최소 3초, 음성이 나오면 끝날 때까지. 성공 화면이 닫히면 "감사합니다, 안녕히 가십시오."
+- 오른쪽 아래 🔊/🔇 로 끄고 켜기 (브라우저에 기억)
+- 문구: `static/sounds/kiosk/phrases.json` → 미리 만든 `static/sounds/kiosk/<키>.mp3` (로봇 PC 음성 안내와 같은 edge-tts "선희")
+- **문구를 바꾸면** mp3 를 다시 만들고 커밋 (만들 때만 인터넷 · edge-tts 필요):
+  ```bash
+  pip install edge-tts
+  python3 tools/make_kiosk_voice.py           # 바뀐 문구만 다시 만듦 (--force 전부, --check 확인만)
+  ```
+  `tests/test_kiosk_voice.py` 가 문구 · mp3 · 화면 코드가 맞는지 확인 (mp3 를 다시 안 만들면 실패)
+- (선택) 픽업 번호 읽어 주기: `static/js/kiosk_voice.js` 의 `READ_PICKUP_CODE = true` (브라우저 음성, 한국어 목소리가 없으면 건너뜀)
 
 ```
 [web] 손님 화면     http://192.168.0.12:8000/          (같은 와이파이의 휴대폰에서)

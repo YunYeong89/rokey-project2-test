@@ -1,0 +1,18 @@
+{
+  "voice": "ko-KR-SunHiNeural",
+  "rate": "+0%",
+  "pitch": "+0Hz",
+  "files": {
+    "welcome": "4e347f35328d",
+    "ok": "da506de45810",
+    "ok_staff": "80f8a8b155ca",
+    "ok_staff_only": "7046e4394b6b",
+    "not_ready": "64e6b58ee316",
+    "already_picked": "b35d7307961b",
+    "expired": "550ecc7632da",
+    "unknown": "1679484973c9",
+    "too_many": "aaebca46368f",
+    "network": "d3008c99eb2e",
+    "goodbye": "650a543c8e46"
+  }
+}
