@@ -761,7 +761,13 @@ class PickPlace:
         self.arm.movej(config.BASKET_VIEW_POSE)
         time.sleep(config.SETTLE_SEC)
         posx = self.arm.current_posx()
-        _, depth, intrinsics = self.camera.capture(self.arm.rclpy)
+        color, depth, intrinsics = self.camera.capture(self.arm.rclpy)
+        if config.BAG_WHITE_FLOOR:                      # (기본 꺼짐) 흰 비닐 · 인쇄 띠 = 봉투 바닥 — 지도 만들기 전에
+            from vision import bag
+            depth, st = bag.white_floor(color, depth, intrinsics, posx, getattr(self.bag_finder, "mask", None))
+            print(f"    [basket] 흰 비닐 = 바닥: {st['white_px']}px · 인쇄 띠 {st['print_px']}px 를 바닥으로, "
+                  f"바닥 위 {config.BAG_WHITE_MAX_HEIGHT:.0f}mm 이상이라 남긴 흰 픽셀 {st['kept_high_px']}px "
+                  f"({'봉투 마스크' if st['mask'] else '봉투 직사각형 + 60mm'} 안)")
         bm = BasketMap(geometry.depth_to_base_points(depth, intrinsics, posx),
                        camera=geometry.camera_position(posx), placed=self.placed)
         if bm.points_inside == 0:

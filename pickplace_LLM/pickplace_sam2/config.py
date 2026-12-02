@@ -190,6 +190,13 @@ BAG_MAX_SHIFT = 200.0                # 티칭한 봉투 자리에서 이보다 �
 BAG_MAX_CUT = 40.0                   # 봉투 몸통이 사진 가장자리에서 이보다 길게(mm) 잘리면 안 믿음
 BAG_MIN_DEPTH = 0.4                  # 봉투 픽셀 중 깊이를 읽은 비율이 이 이상 (비닐은 잘 안 읽힘)
 BAG_MAX_HEIGHT = 350.0               # 봉투 바닥 위 이보다 높은 깊이는 잘못 잰 것 (mm)
+# 흰 비닐 = 바닥 (vision/bag.white_floor, scan_basket 에서 지도 만들기 전) — 기본 꺼짐. 켜기: True 또는 PICKPLACE_BAG_WHITE_FLOOR=1
+#   봉투 마스크 안의 저채도(흰 · 회색) 픽셀과 봉투 인쇄색 얇은 띠를 봉투 바닥으로 본다 (비닐 벽 · 주름 · 깊이 구멍이 물건으로 잡히지 않게).
+#   우리 상품에는 흰색이 없다는 가정. 바닥보다 BAG_WHITE_MAX_HEIGHT 이상 높은 점은 흰색이어도 물건으로 남김
+BAG_WHITE_FLOOR = os.environ.get("PICKPLACE_BAG_WHITE_FLOOR", "0") == "1"
+BAG_WHITE_SAT_MAX = 70               # HSV 채도(0~255) 이하 = 비닐 (흰 비닐도 카메라에서 살짝 푸르게 보여 채도 중앙값 ~43, 2026-12-02 실측)
+BAG_WHITE_MAX_HEIGHT = 50.0          # 바닥보다 이만큼(mm) 이상 높으면 흰색 · 인쇄색이어도 물건
+BAG_PRINT_MAX_WIDTH = 20.0           # 흰색이 아닌 덩어리라도 위에서 본 짧은 변이 이 이하(mm)면 봉투 인쇄 띠로 보고 바닥
 CONTAINER_DEPTH = 150.0            # 평소 채우는 높이(mm) — 쌓은 물건 윗면을 바닥에서 이 높이까지 (넣기 편하게 정한 기준, 비닐은 여유 있게 펼쳐 둠)
 CONTAINER_MAX = 200.0              # 넘칠 것 같을 때 최대(mm) — 150mm 안에 자리가 없을 때만 여기까지 채움
 BAG_WALL_HEIGHT = 0.0              # 실제 봉투 벽(입구 테두리) 높이(mm) — 수평 그리퍼(정면 집기 상품)가 입구에 안 들어갈 때 이 높이 위에서 놓음

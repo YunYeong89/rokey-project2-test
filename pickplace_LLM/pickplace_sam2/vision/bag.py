@@ -219,6 +219,7 @@ class BagFinder:
         self.masker = masker or BagMasker(detector)
         # 티칭한(또는 예시) 자리 — 인식한 값을 config 에 덮어써도 기준은 이대로
         self.home, self.home_yaw = list(config.BASKET_CENTER), float(config.BASKET_YAW)
+        self.mask = None            # 마지막으로 인식한 봉투 마스크 (봉투 촬영 자세의 사진 픽셀) — white_floor 가 씀
 
     def one(self, color, depth, intrinsics, posx):
         """사진 한 장 → (BagRect, 마스크). 못 찾으면 BagError"""
@@ -275,12 +276,64 @@ class BagFinder:
         k = int(np.argmin(np.linalg.norm(C - mid, axis=1)))
         r, mask, shot = got[k]
         r.x, r.y, r.yaw, r.spread = float(mid[0]), float(mid[1]), yaw, spread
+        self.mask = mask
         if save:
             save_rect(r, mask, shot, posx)
         print(f"    [bag] 봉투 인식: 중심 ({r.x:.0f}, {r.y:.0f}) 긴 변 방향 {r.yaw:.0f}° → {r.long / 10:.0f}x{r.short / 10:.0f}cm 직사각형 "
               f"(테두리 {r.seen_long:.0f}x{r.seen_short:.0f}mm, 봉투 안 {r.cover * 100:.0f}%, SAM {r.score:.2f}, "
               f"{len(got)}장 차이 {spread:.0f}mm, {time.time() - t0:.1f}s)")
         return r
+
+
+# ==================================================================== 흰 비닐 = 바닥 (config.BAG_WHITE_FLOOR, 기본 꺼짐)
+def white_floor(color, depth, intrinsics, posx, mask=None):
+    """봉투 마스크 안의 저채도(흰 · 회색) 픽셀과 봉투 인쇄색 얇은 띠의 깊이를 '봉투 바닥까지 거리'로 바꾼 깊이 → (깊이, 통계)
+    비닐 벽 · 주름 · 깊이 구멍이 BasketMap 에서 물건으로 잡히지 않게 (우리 상품에는 흰색이 없다는 가정).
+      - 저채도: HSV 채도 ≤ BAG_WHITE_SAT_MAX
+      - 인쇄 띠: 저채도가 아닌 덩어리 중 위에서 본 짧은 변 ≤ BAG_PRINT_MAX_WIDTH (mm)
+      - 단, 바닥보다 BAG_WHITE_MAX_HEIGHT 이상 높은 점은 그대로 (흰색이어도 물건)
+    mask: 봉투 촬영 자세에서 인식한 봉투 마스크 (BagFinder.mask). 없으면 봉투 직사각형 + 60mm (잰 3D 위치 기준)"""
+    h, w = depth.shape[:2]
+    floor = float(config.BASKET_CENTER[2])
+    T = geometry.pose_matrix(posx) @ geometry._GRIPPER2CAM
+    vs, us = np.mgrid[0:h, 0:w]
+    ray = np.stack([(us - intrinsics["ppx"]) / intrinsics["fx"], (vs - intrinsics["ppy"]) / intrinsics["fy"],
+                    np.ones((h, w))], -1) @ T[:3, :3].T                       # 카메라 z=1 광선 (base 방향) → 거리 t 가 곧 깊이
+    z = depth.astype(np.float64)
+    known = z > 0
+    P = T[:3, 3] + ray * z[..., None]                                          # 잰 3D 점 (base mm)
+    height = np.where(known, P[..., 2] - floor, np.nan)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t_floor = (floor - T[2, 3]) / ray[..., 2]                              # 바닥 평면까지 깊이
+    if mask is not None and mask.shape == depth.shape[:2]:
+        region = mask.astype(bool)
+    else:
+        q = np.where(known[..., None], P, T[:3, 3] + ray * t_floor[..., None])
+        d = q[..., :2] - np.array(config.BASKET_CENTER[:2])
+        a = math.radians(config.BASKET_YAW)
+        u, v = d[..., 0] * math.cos(a) + d[..., 1] * math.sin(a), -d[..., 0] * math.sin(a) + d[..., 1] * math.cos(a)
+        region = (np.abs(u) <= config.BASKET_SIZE[0] / 2 + 60.0) & (np.abs(v) <= config.BASKET_SIZE[1] / 2 + 60.0)
+    low = ~known | (height < config.BAG_WHITE_MAX_HEIGHT)                       # 깊이 구멍은 높이를 모르니 바닥 쪽으로
+    sat = cv2.cvtColor(color, cv2.COLOR_BGR2HSV)[..., 1]
+    white = region & (sat <= config.BAG_WHITE_SAT_MAX)
+    # 인쇄 띠: 저채도가 아닌 덩어리 중 위에서 본 모양이 가는 것
+    printed = np.zeros_like(white)
+    labels, n = ndimage.label(region & ~white, structure=np.ones((3, 3)))
+    for k, sl in enumerate(ndimage.find_objects(labels), 1):
+        comp = labels[sl] == k
+        pts = P[sl][comp & known[sl]][:, :2]
+        if len(pts) < 5:
+            continue
+        (_, (rw, rh), _) = cv2.minAreaRect(pts.astype(np.float32))
+        if min(rw, rh) <= config.BAG_PRINT_MAX_WIDTH:
+            printed[sl] |= comp
+    to_floor = (white | printed) & low & (t_floor > 0)
+    out = depth.copy()
+    out[to_floor] = np.clip(t_floor[to_floor], 0, np.iinfo(out.dtype).max).astype(out.dtype)
+    kept = region & (white | printed) & ~low
+    stats = {"region_px": int(region.sum()), "white_px": int((white & to_floor).sum()), "print_px": int((printed & to_floor).sum()),
+             "kept_high_px": int(kept.sum()), "mask": mask is not None}
+    return out, stats
 
 
 def save_rect(r, mask, shot, posx):
