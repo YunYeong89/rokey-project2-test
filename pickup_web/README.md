@@ -92,6 +92,10 @@ python3 -m pickup.analytics.seed_history --clear    # 더미만 지우기
 - `inventory.json` · `orders.json` · `users.json` · 카메라 개수는 안 건드림. `inventory_history` 는 실제 기록이 없는 (날짜, 상품) 칸만 채움 (`source='mock'`)
 - 대시보드에 mock 기록(더미 또는 `--mock` 주문)이 섞여 있으면 위쪽에 **🧪 시연 데이터 포함** 띠. 데이터 필터를 "실제 로봇"으로 바꾸면 실제 기록만
 
+## 픽업대 CCTV (`cctv/README.md`, 선택)
+
+맥북 카메라나 USB 웹캠으로 픽업대 칸을 지켜보다가, QR 없이 바구니를 가져가면 관리자 📹 CCTV 탭에 경보(경보음, 카드, 경보 영상)를 띄웁니다. CCTV는 웹과 따로 도는 프로세스이고 별도 venv를 씁니다. CCTV를 안 쓰면 아무것도 설치하지 않아도 웹은 그대로 돕니다. 주문이 끝나면 웹이 픽업대 칸(1번 · 2번)을 배정하고, 손님 화면과 키오스크에 "N번 칸"을 안내합니다.
+
 ## 로그인 (`pickup/auth.py`, `data/runtime/users.json`)
 손님 화면 오른쪽 위 **👤 로그인** → ID + 비밀번호. 로그인하지 않아도 손님 화면(주문·픽업)은 그대로 쓸 수 있습니다.
 

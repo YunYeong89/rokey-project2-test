@@ -104,6 +104,7 @@ def build(svc):
                                      "retry_after": wait}, status_code=429)
             orders.sweep(now)
             o = find()
+            slot = Orders.live_slot(o) if o else None   # 수령 처리 전 칸 (CCTV 가 없으면 수령과 함께 칸이 해제됨)
             reason = orders.claim(o, now)
             if reason:
                 if reason == "unknown":  # 맞히려고 시도한 것만 셈 (키오스크가 수령한 QR 을 또 읽어도 막히지 않게)
@@ -111,6 +112,7 @@ def build(svc):
                 return JSONResponse({"ok": False, "reason": reason, "message": REASON_MSG[reason]}, status_code=400)
             store.alert("info", f"픽업 {o['pickup_code']} 수령 완료")
             out = Orders.view(o, now)
+            out["pickup_slot"] = slot
         svc.robot.send_pickup(o["order_id"], o["pickup_code"])
         return {"ok": True, "order": out}
 

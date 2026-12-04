@@ -126,7 +126,7 @@ function showOk(o) {
   showResult("ok", `
     <div class="r-icon">✅</div>
     <div class="r-code">${o.pickup_code}</div>
-    <div class="r-title">${picked.length ? `바구니 ${o.pickup_code}을 가져가세요` : "수령 확인됐어요"}</div>
+    <div class="r-title">${picked.length ? `${o.pickup_slot ? `${o.pickup_slot}번 칸에서 ` : ""}바구니 ${o.pickup_code}을 가져가세요` : "수령 확인됐어요"}</div>
     ${picked.length ? `<div class="r-items">${picked.map(([k, n]) => `<span>${label(k, n)}</span>`).join("")}</div>` : ""}
     ${staff.length ? `<div class="r-staff">🧑‍💼 직원에게 ${staffTxt}를 받아 가세요</div>` : ""}`);
 }

@@ -57,6 +57,48 @@ PHOTO_QUALITY = 80              # JPEG 품질 (PHOTO_TARGET_BYTES 를 넘으면 
 PHOTO_TARGET_BYTES = 200_000
 PHOTO_PENDING_SEC = 300         # done 보다 먼저 온 사진을 기다려 주는 시간 (초)
 
+# ---- 픽업대 CCTV (pickup/cctv.py, cctv/README.md). CCTV 는 사실(사람 · 칸 있음/없음)만 보내고 판단은 웹이 함
+#   CCTV 가 꺼져 있거나 끊겨도 주문 · QR · 수령은 그대로 (그때는 칸을 QR 수령 · 만료 때 바로 비움)
+CCTV_DIR = RUNTIME / "cctv"                    # 칸 ROI · 빈 칸 기준 사진 (cctv/setup_roi.py), 기록 cctv_log.json
+CCTV_CLIP_DIR = RUNTIME / "cctv_clips"         # 경보 영상 {alarm_id}.mp4 · 사진 .jpg (판정 · 24시간 뒤 삭제)
+
+
+def _env_float(name, default):
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return float(default)
+
+
+def _dotenv(name):
+    """환경 변수 → 없으면 pickup_web/.env 의 NAME=값 (그 이름 하나만 읽음. .env 는 git 제외)"""
+    if os.environ.get(name):
+        return os.environ[name]
+    try:
+        for line in (BASE / ".env").read_text(encoding="utf-8").splitlines():
+            k, sep, v = line.strip().partition("=")
+            if sep and k.strip() == name:
+                return v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return ""
+
+
+CCTV_TOKEN = _dotenv("PICKUP_CCTV_TOKEN")      # X-CCTV-Token. 없으면 CCTV API 는 503 (웹은 그대로)
+CCTV_SLOTS = (1, 2)                            # 픽업대 칸 (1번 왼쪽, 2번 오른쪽). 배정은 앞 번호부터
+CCTV_AUTH_SEC = _env_float("PICKUP_CCTV_AUTH_SEC", 60)        # QR 허가 유효: QR 을 찍고 이 안에 칸이 비면 정상
+CCTV_SUSPECT_SEC = _env_float("PICKUP_CCTV_SUSPECT_SEC", 10)  # 의심 유예: 허가 없이 칸이 비면 이만큼 기다린 뒤 경보
+CCTV_MISTAKE_SEC = _env_float("PICKUP_CCTV_MISTAKE_SEC", 30)  # 착오 (QR 찍고 다른 칸을 가져감) 유예 — 아래 스위치로 켬
+CCTV_MISTAKE_ENABLED = os.environ.get("PICKUP_CCTV_MISTAKE", "0") == "1"   # 이번 단계는 꺼 둠 (꺼지면 일반 의심)
+CCTV_CLIP_PRE_SEC = _env_float("PICKUP_CCTV_CLIP_PRE_SEC", 7)    # 경보 영상: 칸이 빈 순간 앞
+CCTV_CLIP_POST_SEC = _env_float("PICKUP_CCTV_CLIP_POST_SEC", 3)  #   … 과 뒤 (CCTV 에 alarm 이벤트로 알려 줌)
+CCTV_CLIP_KEEP_HOURS = _env_float("PICKUP_CCTV_CLIP_KEEP_HOURS", 24)   # 판정 안 한 경보 영상도 이 시간 뒤 삭제
+CCTV_CLIP_MAX_BYTES = 40_000_000               # 올라온 경보 영상 크기 상한
+CCTV_OFFLINE_SEC = _env_float("PICKUP_CCTV_OFFLINE_SEC", 8)   # CCTV 신호(heartbeat)가 이만큼 없으면 '연결 끊김'
+CCTV_LIVE_TICKET_SEC = 30                      # 실시간 화면 <img> 주소용 1회 티켓 유효 시간
+CCTV_LIVE_FPS = 8                              # 실시간 화면 (MJPEG) 최대 fps
+CCTV_LOG_MAX = 300                             # 관리자 화면 기록 (경보 · 직원 정리 · 확인 필요 · 연결 끊김) 보관 개수
+
 # ---- 로그인
 SESSION_HOURS = 12              # 로그인 유지 시간
 

@@ -3,6 +3,7 @@
 status: in_progress(로봇 작업 중) -> ready_for_pickup -> picked_up / expired
         (로봇이 취소·오류를 보내면 cancelled / error)
 QR 내용: QR_PREFIX + pickup_token  (order_id 는 넣지 않음)
+픽업대 칸: slot (1 · 2, pickup/cctv.py 가 done 때 배정), slot_wait (칸이 빌 때까지 대기), slot_released_at (칸 해제 시각)
 봉투 사진: photo_token (수령 대기 중에만 있음, 파일은 pickup/photos.py · 수령 · 만료 때 지움)
 """
 import hashlib
@@ -170,9 +171,17 @@ class Orders:
         return rows
 
     @staticmethod
+    def live_slot(o):
+        """픽업대 칸 번호 (수령 대기 중이고 칸이 아직 해제되지 않았을 때만, 아니면 None) — pickup/cctv.py"""
+        if o.get("status") == "ready_for_pickup" and o.get("slot") and not o.get("slot_released_at"):
+            return o["slot"]
+        return None
+
+    @staticmethod
     def view(o, now):
         """손님 / 키오스크에 보여 줄 내용 (pickup_token, client_secret 등은 빼고)"""
         out = {k: v for k, v in o.items() if k not in ("pickup_token", "client_secret", "uid", "rec_attrib", "photo_token")}
         out["check"] = check_code(o["pickup_token"]) if o.get("pickup_token") else None
+        out["pickup_slot"] = Orders.live_slot(o)
         out["now"] = now
         return out

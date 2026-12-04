@@ -15,6 +15,7 @@
 접속:
     손님 화면    http://<PC IP>:8000/
     직원 화면    http://<PC IP>:8000/#staff
+    픽업대 CCTV  http://localhost:8000/#cctv   (관리자. CCTV 프로세스는 cctv/README.md)
     픽업 키오스크 http://localhost:8000/kiosk   (카메라 때문에 가게 PC 에서 localhost 로 열기)
     서버를 켜면 위 주소(PC IP 포함)를 터미널에 출력함
     --https 면 모두 https://<PC IP>:8000/... (키오스크도 태블릿에서 https://<PC IP>:8000/kiosk)
@@ -98,6 +99,18 @@ def check_cert_files(cert, key):
         "      (PC IP 가 바뀌면 다시 만들어야 함. 다른 경로면 --cert · --key)")
 
 
+def cctv_notice():
+    """CCTV 토큰이 없으면 안내만 (웹은 그대로 동작, CCTV API 만 503)"""
+    from pickup.config import CCTV_TOKEN
+    if CCTV_TOKEN:
+        print("[web] 픽업대 CCTV: 토큰 있음 — python -m cctv.cctv_node 로 연결 (cctv/README.md)")
+        return
+    print("[web] 픽업대 CCTV 토큰이 없어요 (CCTV 를 안 쓰면 무시). 쓰려면 한 번만:\n"
+          f"        cd {HERE}\n"
+          "        python3 -c \"import secrets; print('PICKUP_CCTV_TOKEN=' + secrets.token_urlsafe(24))\" >> .env\n"
+          "      (.env 는 git 에 올라가지 않음. 만든 뒤 웹을 다시 켜기)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mock", action="store_true", help="로봇 없이 데모 모드로 실행")
@@ -128,6 +141,8 @@ def main():
         print(f"[web] 시연 모드: {DEMO_RUNTIME} " + ("에 30일치 더미 데이터를 만들었어요" if made else "의 더미 데이터를 그대로 써요"))
     svc = PickupService(expire_min=args.pickup_expire_min)
     svc.robot = connect_robot(svc, mock=args.mock or args.demo or args.replay)
+    svc.start_cctv()                                   # 픽업대 CCTV 시간 규칙 (CCTV 가 없어도 주문은 그대로)
+    cctv_notice()
     if args.demo:
         from pickup.analytics.demo import vision_demo
         with svc.store.lock:

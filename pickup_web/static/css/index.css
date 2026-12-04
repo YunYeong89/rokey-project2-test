@@ -158,7 +158,6 @@
   .bagphoto{margin:10px 0 4px;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
   .bagphoto figcaption{display:flex;align-items:center;gap:6px;padding:8px 12px;font-size:13px;font-weight:700;color:var(--ink)}
   .bagphoto figcaption small{margin-left:auto;font-weight:400;color:var(--muted);font-size:11px}
-  .bagphoto .bp-slot{background:#f1ede3;border-radius:8px;padding:1px 8px;font-size:12px}  /* 나중에 "N번 칸" */
   .bagphoto img{display:block;width:100%;max-height:200px;object-fit:cover;cursor:zoom-in;background:#f1ede3}
   .bagphoto.big img{max-height:none;object-fit:contain;cursor:zoom-out}
   /* 고객번호 · 개인화 추천 */
@@ -184,3 +183,33 @@
 details.plan{margin-top:4px;font-size:12px;font-weight:400}
 details.plan summary{cursor:pointer}
 details.plan ol{margin:4px 0 0 18px;padding:0}
+
+  /* 픽업대 칸 (손님 화면 QR 위) */
+  .bp-slot{margin:6px 0 8px;padding:10px 12px;border-radius:14px;background:#0f766e;color:#fff;text-align:center;font-size:16px;font-weight:700}
+  .bp-slot b{font-size:24px;font-weight:900;margin-right:2px}
+  .bp-slot.wait{background:#f1ede3;color:var(--muted);font-size:13px}
+
+  /* 📹 CCTV 탭 (관리자, js/cctv.js) */
+  .cc-badge{display:inline-block;min-width:18px;margin-left:4px;padding:0 5px;border-radius:9px;background:#dc2626;color:#fff;font-size:11px;line-height:18px}
+  .cc-offline{margin-bottom:12px;padding:16px;border-radius:var(--radius);background:#7f1d1d;color:#fff;font-size:22px;font-weight:900;text-align:center}
+  .cc-offline small{display:block;margin-top:4px;font-size:13px;font-weight:500;opacity:.85}
+  .cc-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  #ccSound.on{background:#e7f5ef;color:#0f766e}
+  .cc-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
+  @media (max-width:900px){.cc-grid{grid-template-columns:1fr}}
+  .cc-livebox img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#1e2022;border-radius:12px}
+  .cc-slots{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .cc-slot{border:2px solid var(--line);border-radius:14px;padding:10px;background:#fff}
+  .cc-slot h4{margin:0 0 4px;font-size:15px}.cc-slot .cs-st{font-weight:800;font-size:14px}
+  .cc-slot small{display:block;color:var(--muted);font-size:12px;margin-top:3px}
+  .cc-slot.waiting,.cc-slot.authorized{border-color:#16a34a}.cc-slot.suspect,.cc-slot.mistake{border-color:#dc2626;background:#fef2f2}
+  .cc-slot.expired{border-color:#d97706}.cc-slot .cs-check{color:#b45309;font-weight:700}
+  .cc-slot .mini{margin-top:6px}
+  .cc-alarms{display:flex;flex-direction:column;gap:8px}
+  .cc-alarm{display:flex;gap:10px;align-items:center;padding:8px;border-radius:12px;border:1px solid var(--line);background:#fff;cursor:pointer;text-align:left;width:100%}
+  .cc-alarm.open{border:2px solid #dc2626;background:#fef2f2}
+  .cc-alarm .ca-img{width:88px;height:66px;flex:none;border-radius:8px;object-fit:cover;background:#e5e1d8;display:flex;align-items:center;justify-content:center;font-size:22px}
+  .cc-alarm b{display:block;font-size:14px}.cc-alarm small{color:var(--muted);font-size:12px}
+  .cc-video{display:block;width:100%;max-height:60vh;background:#000;border-radius:12px}
+  .cc-verdict{display:flex;gap:8px;margin-top:10px}.cc-verdict .btn{flex:1}
+  .cc-toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:60;padding:14px 20px;border-radius:14px;background:#dc2626;color:#fff;font-weight:800;box-shadow:0 8px 30px rgba(0,0,0,.25);cursor:pointer}

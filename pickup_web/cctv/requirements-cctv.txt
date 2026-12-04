@@ -1,0 +1,7 @@
+# 픽업대 CCTV 전용 (웹만 쓰면 설치하지 않아도 됨). 별도 venv 에 설치 — cctv/README.md
+#   python3 -m venv cctv/.venv && cctv/.venv/bin/python -m pip install -r cctv/requirements-cctv.txt
+# mediapipe 가 numpy 2.x · opencv-contrib-python 을 함께 설치함 (웹 환경과 섞지 않으려고 venv 를 따로 씀)
+mediapipe>=0.10.30     # Tasks PoseLandmarker (1.x 는 mp.solutions 없음). Apple Silicon: mediapipe 1.3.0 확인
+requests>=2.31
+# 경보 영상 H.264: ffmpeg (brew install ffmpeg). 없으면 아래를 설치
+# imageio-ffmpeg

@@ -50,3 +50,14 @@ class VerifyReq(BaseModel):
 class ManualReq(BaseModel):
     pickup_code: str = ""
     check: str = ""
+
+
+class CctvEventReq(BaseModel):
+    type: str                                  # heartbeat / person_in / person_out / slot_filled / slot_empty
+    slot: int | None = None
+    t: float | None = None                     # 바뀐 시각 (CCTV 시계 = 같은 PC)
+    person: bool | None = None                 # heartbeat 때 지금 사람이 보이는지
+
+
+class CctvVerdictReq(BaseModel):
+    verdict: str                               # normal / theft / false (정상 / 도난 / 오인식)

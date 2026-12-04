@@ -7,11 +7,13 @@ import itertools
 import secrets
 import os
 import threading
+import time
 
 from .analytics import Analytics
 from .planner import describe_ko, make_plan
 from .catalog import split_items
 from .auth import Accounts
+from .cctv import CctvHub
 from .config import HISTORY_FILE, ORDERS_FILE, PICKUP_EXPIRE_MIN, RUNTIME
 from .history import CustomerHistory
 from .inventory import Store
@@ -45,6 +47,12 @@ class PickupService:
         self.orders = Orders(ORDERS_FILE, expire_min, on_expired=self._on_expired, on_picked_up=self._on_picked_up)
         self.photos = BagPhotos()        # 봉투 '담긴 모습' 사진 (로봇 /order_photo). 실패해도 주문 · QR 은 그대로
         self._purge_photos()
+        # 픽업대 CCTV 장부 (pickup/cctv.py). CCTV 가 없거나 끊겨도 주문 · QR · 수령은 그대로 (_cctv() 로만 호출)
+        try:
+            self.cctv = CctvHub(self.orders, alert=self.store.alert)
+        except Exception as e:
+            print(f"[web] CCTV 장부 시작 실패 ({e}) -> CCTV 없이 동작")
+            self.cctv = None
         # 분석 기록 (같은 SQLite 파일에 테이블 추가). 실패해도 주문·로봇은 그대로 동작하도록 track() 으로만 호출
         try:
             self.analytics = Analytics(HISTORY_FILE, self.store, source_fn=lambda: self.mode)
@@ -90,12 +98,14 @@ class PickupService:
 
     def _on_expired(self, o):
         self._remove_photo(o)
+        self._cctv("on_expired", o)
         self.store.alert("warn", f"픽업 {o['pickup_code']} 만료 - 바구니 정리 필요")
         self.hist("set_status", order_uid(o), "expired")  # 안 가져간 주문은 재구매(R) 계산에서 뺌
         self.track("pickup_status", o, "expired")         # 안 가져간 주문은 매출에서도 뺌
 
     def _on_picked_up(self, o):
         self._remove_photo(o)
+        self._cctv("on_picked_up", o)
         self.hist("set_status", order_uid(o), "picked_up")
         self.track("pickup_status", o, "picked_up")
 
@@ -298,6 +308,7 @@ class PickupService:
                 o = orders.mark_ready(oid, st.get("picked", {}), st.get("staff_items", {}))
                 st["pickup_code"] = o.get("pickup_code")
                 self._attach_pending(o)   # 사진이 먼저 와 있었으면 (QR · 번호는 이미 발급됨)
+                self._cctv("assign", o)   # 픽업대 빈 칸 배정 (없으면 대기열 — QR 은 그대로 발급)
                 uid = order_uid(o)
                 if first:  # 같은 done 이 또 와도 이력은 한 번만 (DB 에서도 order_uid 로 한 번 더 막음)
                     self.record_purchase(o)
@@ -386,6 +397,44 @@ class PickupService:
                 print(f"[web] 지난 봉투 사진 {n}개 정리")
         except Exception as e:
             print(f"[web] 봉투 사진 정리 실패: {e}")
+
+    # ------------------------------------------------------------ 픽업대 CCTV (부가 기능: 예외를 밖으로 내지 않음)
+    def _cctv(self, method, *args, **kw):
+        """(store.lock 안에서) CctvHub 호출. 장부가 없거나 오류가 나도 None — 주문 · 수령 흐름은 계속"""
+        if self.cctv is None:
+            return None
+        try:
+            return getattr(self.cctv, method)(*args, **kw)
+        except Exception as e:
+            print(f"[web] CCTV {method} 실패: {e}")
+            return None
+
+    def cctv_event(self, ev, now=None):
+        """CCTV 의 사실 (POST /api/cctv/event). 잘못된 이벤트는 ValueError"""
+        now = time.time() if now is None else now
+        with self.store.lock:
+            self.orders.sweep(now)               # 만료가 먼저 반영돼야 '직원 정리'로 봄
+            return self.cctv.event(ev, now)
+
+    def cctv_tick(self, now=None):
+        """의심 유예 · 허가 시간 · 연결 끊김 확인 (0.5초마다)"""
+        now = time.time() if now is None else now
+        with self.store.lock:
+            self.orders.sweep(now)
+            self._cctv("tick", now)
+
+    def start_cctv(self, period=0.5):
+        """web_server.py 가 부름: CCTV 시간 규칙 스레드 (테스트는 cctv_tick 을 직접 부름)"""
+        if self.cctv is None:
+            return
+        def loop():
+            while True:
+                time.sleep(period)
+                try:
+                    self.cctv_tick()
+                except Exception as e:
+                    print(f"[web] CCTV tick 실패: {e}")
+        threading.Thread(target=loop, daemon=True, name="cctv-tick").start()
 
     def handle_vision(self, counts):
         """로봇의 /vision_count"""

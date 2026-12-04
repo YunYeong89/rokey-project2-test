@@ -27,6 +27,7 @@
     <button class="tab" data-v="staff" id="staffTab" hidden>📋 직원 · 재고</button>
     <button class="tab" data-v="members" id="membersTab" hidden>👥 회원</button>
     <button class="tab" data-v="analytics" id="analyticsTab" hidden>📊 분석</button>
+    <button class="tab" data-v="cctv" id="cctvTab" hidden>📹 CCTV<span class="cc-badge" id="cctvBadge" hidden></span></button>
   </nav>
 </header>
 
@@ -94,6 +95,31 @@
     </div>
   </section>
 
+  <!-- 픽업대 CCTV (관리자만, js/cctv.js) — 경보 카드 · 영상 · 판정, 칸 상태, 실시간 화면 -->
+  <section class="view" id="v-cctv">
+    <div class="cc-offline" id="ccOffline" hidden></div>
+    <div class="cc-top">
+      <button class="btn sm" id="ccSound">🔔 경보음 켜기</button>
+      <span class="sub" id="ccSub" style="color:var(--muted)"></span>
+    </div>
+    <div class="cc-grid">
+      <div class="panel cc-livebox">
+        <div class="ph"><h3>📺 실시간</h3><span class="sub" style="color:var(--muted)">녹화하지 않음 · 초록 = 있음, 빨강 = 비었음</span></div>
+        <img id="ccLive" alt="CCTV 실시간 화면">
+      </div>
+      <div>
+        <div class="panel"><div class="ph"><h3>🧺 픽업대 칸</h3><span class="sub" id="ccPerson" style="color:var(--muted)"></span></div>
+          <div class="cc-slots" id="ccSlots"></div><p class="pk-hint" id="ccQueue" style="text-align:left"></p></div>
+        <div class="panel"><div class="ph"><h3>🚨 경보</h3><span class="sub" style="color:var(--muted)">눌러서 영상 보기 · 판정하면 영상 삭제</span></div>
+          <div class="cc-alarms" id="ccAlarms"></div></div>
+      </div>
+    </div>
+    <div class="panel"><div class="ph"><h3>📝 기록</h3><span class="sub" style="color:var(--muted)">경보 · 직원 정리 · 확인 필요 · 연결 끊김</span></div>
+      <ul class="alerts" id="ccLog"></ul></div>
+  </section>
+  <div class="overlay" id="ccOv"><div class="sheet" id="ccSheet"></div></div>
+  <div class="cc-toast" id="ccToast" hidden></div>
+
   <!-- 분석 대시보드 (관리자만, js/analytics.js) -->
   <section class="view an-root" id="v-analytics">
     <nav class="an-sub" id="anSub"></nav>
@@ -118,5 +144,6 @@
 <script src="js/index.js"></script>
 <script src="vendor/chart.umd.min.js"></script>
 <script src="js/analytics.js"></script>
+<script src="js/cctv.js"></script>
 </body>
 </html>

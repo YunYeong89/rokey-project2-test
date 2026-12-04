@@ -481,11 +481,14 @@ function startCountdown(exp){
   f();countdown=setInterval(f,1000);
 }
 
-/* 봉투 '담긴 모습' 사진 카드 (QR 아래). 사진이 없으면 아무것도 그리지 않음 — 늦게 오면 다음 확인(2초) 때 나타남
-   .bp-slot: 나중에 "N번 칸"(픽업대 칸 번호)을 넣을 자리 — 지금은 비워 두고 숨김 */
+/* 봉투 '담긴 모습' 사진 카드 (QR 아래). 사진이 없으면 아무것도 그리지 않음 — 늦게 오면 다음 확인(2초) 때 나타남 */
 const bagPhotoHtml=o=>o.photo_url?`<figure class="bagphoto" id="bagPhoto">
-    <figcaption>📷 담긴 모습<span class="bp-slot" hidden></span><small>눌러서 크게 보기</small></figcaption>
+    <figcaption>📷 담긴 모습<small>눌러서 크게 보기</small></figcaption>
     <img src="${o.photo_url}" alt="봉투에 담긴 상품 사진"></figure>`:"";
+
+/* 픽업대 칸 (.bp-slot, QR 위): 서버가 칸을 배정했고 아직 비우지 않았을 때만 (pickup/cctv.py). 둘 다 차 있으면 배정 대기 */
+const slotHtml=o=>o.pickup_slot?`<div class="bp-slot"><b>${o.pickup_slot}번 칸</b>에서 찾아가세요</div>`
+  :o.slot_wait?`<div class="bp-slot wait">픽업대 칸이 비면 칸 번호를 알려 드려요</div>`:"";
 
 function renderOrder(o){
   const st=o.status, prev=seenStatus;seenStatus=st;
@@ -500,6 +503,7 @@ function renderOrder(o){
     body=`<div class="st-title">담기 완료! 픽업 준비됐어요</div>
       <div class="steps" style="margin-top:12px">${stepsHtml("done")}</div>
       <div class="pk-code"><small>픽업 번호 · 바구니 라벨</small><b>${o.pickup_code}</b></div>
+      ${slotHtml(o)}
       <div class="qrbox">${qr?`<img src="${qr}" alt="픽업 QR 코드" id="qrImg">`
         :`<div class="empty">브라우저 데모에서는<br>QR이 나오지 않아요</div>`}</div>
       <div class="st-msg" style="margin:4px 0 2px;color:var(--ink);font-weight:700">가게의 픽업 키오스크에 이 QR을 보여 주세요</div>
@@ -588,7 +592,8 @@ async function loadPickups(){
     return `<tr><td><b>${o.pickup_code}</b>${planDetail(o.plan,o.keywords_call)}</td><td>${hhmm(o.ready_at)}</td>
       <td class="n" style="text-align:left;${exp||left<300?"color:var(--danger)":""}">${exp?`${hhmm(o.expires_at)} 만료`:fmtLeft(left)}</td>
       <td class="n">${o.count}</td>
-      <td>${exp?`<span class="tag mismatch">만료 · 바구니 정리</span>`:`<span class="tag ok">수령 대기</span>`}</td></tr>`}).join("")
+      <td>${exp?`<span class="tag mismatch">만료 · 바구니 정리</span>`:`<span class="tag ok">수령 대기</span>`}${o.slot&&!o.slot_released_at?` <span class="tag order">${o.slot}번 칸</span>`
+        :o.slot_wait?` <span class="tag low">칸 대기</span>`:""}</td></tr>`}).join("")
     :`<tr><td colspan="5" class="empty">수령 대기 중인 주문이 없어요</td></tr>`;
 }
 async function loadStaff(){
@@ -656,10 +661,11 @@ async function loadMembers(){
    비회원: 주문하기 / 손님: 주문하기 · 구매 이력 / 관리자: 직원 · 재고 · 회원 · 분석 (주문 화면·장바구니 바·추천 없음)
    서버 API 도 같은 권한 (직원 · 회원 API 는 관리자만, 구매 이력은 본인만) */
 let view="shop";
-const canView=v=>isAdmin()?(v==="staff"||v==="members"||v==="analytics"):(v==="shop"||(v==="history"&&!!sess));
+const canView=v=>isAdmin()?(v==="staff"||v==="members"||v==="analytics"||v==="cctv"):(v==="shop"||(v==="history"&&!!sess));
 const defaultView=()=>isAdmin()?"staff":"shop";
 function updateTabs(){const a=isAdmin();
-  $("#shopTab").hidden=a;$("#historyTab").hidden=!sess||a;$("#staffTab").hidden=!a;$("#membersTab").hidden=!a;$("#analyticsTab").hidden=!a}
+  $("#shopTab").hidden=a;$("#historyTab").hidden=!sess||a;$("#staffTab").hidden=!a;$("#membersTab").hidden=!a;$("#analyticsTab").hidden=!a;$("#cctvTab").hidden=!a
+  if(typeof Cctv!=="undefined") Cctv.session(a)}  // 관리자면 경보 받기 (어느 탭에 있어도 경보음 · 카드)
 function show(v){
   if(!canView(v)) v=defaultView();
   view=v;
@@ -668,7 +674,9 @@ function show(v){
   $("#cart").style.display=v==="shop"?"block":"none";fitCart();
   clearInterval(staffTimer);
   if(typeof Dash!=="undefined") Dash.close();  // 분석 탭을 떠나면 그래프 정리·자동 갱신 중지
-  if(v==="analytics"&&typeof Dash!=="undefined") Dash.open();
+  if(typeof Cctv!=="undefined") Cctv.close();  // CCTV 탭을 떠나면 실시간 화면 끊기 (경보 받기는 계속)
+  if(v==="cctv"&&typeof Cctv!=="undefined") Cctv.open();
+  else if(v==="analytics"&&typeof Dash!=="undefined") Dash.open();
   else if(v==="staff"){loadStaff();staffTimer=setInterval(loadStaff,1500)}
   else if(v==="history") loadHistory();
   else if(v==="members") loadMembers();
@@ -683,6 +691,6 @@ loadProducts().then(async()=>{
   if(sess) await API.me().catch(()=>{});  // 저장된 로그인이 아직 유효한지 (만료면 Server.j 가 로그아웃 처리)
   const want=location.hash.slice(1)||defaultView();  // #history, #staff, #members 로 바로 열기 (관리자는 기본 직원 · 재고)
   show(want);
-  const needLogin=(want==="history"&&!sess)||(["staff","members","analytics"].includes(want)&&!isAdmin());
+  const needLogin=(want==="history"&&!sess)||(["staff","members","analytics","cctv"].includes(want)&&!isAdmin());
   if(needLogin){openCust();toast(want==="history"?"구매 이력은 로그인이 필요해요":"관리자 로그인이 필요해요")}
   restoreMy()});
