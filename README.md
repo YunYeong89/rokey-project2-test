@@ -349,12 +349,12 @@ TF (`view_frames`, fake · Isaac 모두): `map → scout/odom → scout/base_lin
 
 ### 걸음 품질 비교 (모터 한계 · actuator · 에셋)
 
-브리지 옵션 (`--actuator` 기본값은 이 비교 결과로 `dcmotor` 로 바꿨다. 원래 방식은 `--actuator pd`):
+브리지 옵션 (`--actuator` 기본값은 `pd`. `dcmotor` 는 직진은 좋지만 회전 · 서 있기가 불안정해서 기본값에서 뺐다):
 
 | 옵션 | 값 | 뜻 |
 |---|---|---|
 | `--effort-limits` | `original` (기본) / `train` | 모터 힘 상한. original: 모든 관절 35 N·m (원래 스크립트). train: env.yaml 과 같이 hip · thigh 23.7, calf 45.43 |
-| `--actuator` | `dcmotor` (기본) / `pd` | pd: PhysX 관절 드라이브 (kp 25, kd 0.5). dcmotor: Isaac Lab `DCMotor` 처럼 물리 스텝 (200 Hz) 마다 토크를 계산해 `set_joint_efforts` (드라이브 kp · kd 는 0, saturation 23.7 / 45.43, velocity limit 30.1 / 15.7 rad/s). 식은 `~/IsaacLab` (커밋 0926c5c04) 의 `actuator_kernels.py dc_motor_clip` · `actuator_pd.py IdealPDActuator.compute` 에서 옮겼다 (`go2_multi_core.py`) |
+| `--actuator` | `pd` (기본) / `dcmotor` | pd: PhysX 관절 드라이브 (kp 25, kd 0.5). dcmotor: Isaac Lab `DCMotor` 처럼 물리 스텝 (200 Hz) 마다 토크를 계산해 `set_joint_efforts` (드라이브 kp · kd 는 0, saturation 23.7 / 45.43, velocity limit 30.1 / 15.7 rad/s). 식은 `~/IsaacLab` (커밋 0926c5c04) 의 `actuator_kernels.py dc_motor_clip` · `actuator_pd.py IdealPDActuator.compute` 에서 옮겼다 (`go2_multi_core.py`) |
 | `--asset` | `urdf` (기본) / `isaaclab` | isaaclab: Isaac Sim 5.1 에셋 `Isaac/Robots/Unitree/Go2/go2.usd` (관절 이름 · 순서가 정책 순서와 같다. 이름으로 매핑) |
 
 - 참고: URDF 에셋 USD 에도 이미 학습 값 (23.7 / 45.43 N·m, 30.1 / 15.7 rad/s) 이 들어 있는데, 원래 스크립트가 `set_max_efforts(35)` 로 덮어쓴다 (calf 는 학습보다 약하다).
@@ -364,9 +364,9 @@ TF (`view_frames`, fake · Isaac 모두): `map → scout/odom → scout/base_lin
 
 | 조합 (구간) | 직진 vx 평균 (오차, RMS) | 20 s 전진 · 옆 · 방향 변화 | 처음 1~9 s 속도 | 회전 실제 wz (명령 0.5) | 넘어짐 | 몸 높이 |
 |---|---|---|---|---|---|---|
-| urdf · pd · original (A) (예전 기본) | 0.25 (-0.25, 0.33) | 4.8 m · -2.1 m · -91° (12 s 에 벽) | 0.47 | 0.50 | 0 | 0.28 |
+| urdf · pd · original (A) **기본** | 0.25 (-0.25, 0.33) | 4.8 m · -2.1 m · -91° (12 s 에 벽) | 0.47 | 0.50 | 0 | 0.28 |
 | urdf · pd · train (A) | 0.25 (-0.25, 0.33) | 위와 같음 | 0.47 | 0.38 | 0 | 0.28 |
-| **urdf · dcmotor (A) 지금 기본** | **0.49 (-0.01, 0.05)** | **9.6 m · +1.2 m · +30°** | 0.48 | 0.38 | 0 | 0.28 |
+| **urdf · dcmotor (A)** | **0.49 (-0.01, 0.05)** | **9.6 m · +1.2 m · +30°** | 0.48 | 0.38 | 0 | 0.28 |
 | isaaclab · pd · original (A) | 0.41 (-0.10, 0.22) | 18~21 s 에 넘어짐 | 0.49 | 0.46, 5.0 s 에 넘어짐 | 2 | 0.37 |
 | isaaclab · pd · train (A) | 0.41 (-0.09, 0.22) | 18~21 s 에 넘어짐 | 0.49 | 0.54, 5.8 s 에 넘어짐 | 2 | 0.37 |
 | isaaclab · dcmotor (A) | 0.37 (-0.13, 0.20) | 4.7 m · +4.0 m · +137° | 0.37 | 0.29, 5.6 s 에 넘어짐 | 1 | 0.29 |
@@ -406,11 +406,12 @@ TF (`view_frames`, fake · Isaac 모두): `map → scout/odom → scout/base_lin
 | 다른 로봇 감지 | support 라이다가 scout 를 21 레이 (1.2 m), scout 가 support 를 20 레이. 자기 몸 · 바닥 (Floor/Ground) 에 맞은 레이 0 |
 | I빔 (IBeam_01, 가장 낮은 곳 0.464 m) | 0.30 m · 0.40 m: **못 본다** (0 레이). 비교용 0.50 m: 13~14 레이 (1.4~1.6 m). 지도에도 없어서 planner 가 그 밑으로 경로를 낸다 |
 | 두 대 RTF, 창 + 불 | 라이다 끔 0.97~1.00 (loop 19.6~20.5 ms), 라이다 켬 0.97~0.99 (20.2 ms), + 추적 창 960x540 · 640x360 0.64~0.70 (29~31 ms), 추적 창 둘 다 640x360 0.81~0.83 (24 ms) |
-| 경로 추종 (DCMotor, `--clear-debris all`) | (-4.8,4)→(8,3) 13.9 m · 코너 2: 19.5 s ARRIVED, 경로 이탈 rms 0.13 / 최대 0.33 m, 정지 후 오차 0.36 m. (-6,10)→(-4.8,4) 30 m · 코너 6 (225°): 40.4 s ARRIVED, rms 0.09 / 최대 0.21 m, 정지 후 0.40 m (`stuck_timeout:=200` 필요) |
+| 경로 추종 (DCMotor 로 시험, `--clear-debris all`) | (-4.8,4)→(8,3) 13.9 m · 코너 2: 19.5 s ARRIVED, 경로 이탈 rms 0.13 / 최대 0.33 m, 정지 후 오차 0.36 m. (-6,10)→(-4.8,4) 30 m · 코너 6 (225°): 40.4 s ARRIVED, rms 0.09 / 최대 0.21 m, 정지 후 0.40 m (`stuck_timeout:=200` 필요) |
 
 알려진 문제
 - 잔해가 있는 원래 씬에서는 (-4.8,4)→(8,3) 이 IBeam_01 밑 (1.0, 1.5) 에서, (-10,4) 부근 U턴이 Slab_Corr_Central2 · IBeam_08 (바닥 위 0.53 m) 밑에서, (4.1, 1.0) 이 콘크리트 덩어리 (0.29~0.35 m) 에서 막힌다. 지도에 잔해가 없고 0.30/0.40 m 라이다는 0.46 m 넘는 장애물을 못 본다.
 - 명령 0 으로 서 있어도 support 출발 위치 (-1.2, 0.3) 처럼 바닥이 고르지 않은 곳에서는 40 s 에 0.5~0.7 m 밀린다 (PD 도 같음, DCMotor 는 yaw 가 더 돈다).
+- DCMotor (`--actuator dcmotor`): 회전 명령 0.5 rad/s 에 제자리 0.19 rad/s (PD 0.43), 고르지 않은 바닥에서 명령 0 으로 40 s 에 yaw −133° (PD +11°). 그래서 기본값은 PD.
 - 추적 창은 렌더 비용이 커서 창 + 불에서 RTF 1 을 못 맞춘다. 볼 때만 켠다.
 
 ## Git Guidelines
