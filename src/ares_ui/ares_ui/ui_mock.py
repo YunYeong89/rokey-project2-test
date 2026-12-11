@@ -4,12 +4,12 @@
   rosbridge 가 ui_mock 보다 먼저 /map 을 VOLATILE 로 구독하면 한 번 발행한
   지도를 놓칠 수 있어 map_republish_sec(기본 5초)마다 다시 발행한다.
 * /mission/start, /mission/stop 서비스 서버
-* /robot1/goal_pose 구독: 1호기를 목표까지 직선 이동 (UI 확인용, 경로 계획 없음)
+* /scout/goal_pose 구독: scout (1호기) 를 목표까지 직선 이동 (UI 확인용, 경로 계획 없음)
   follow_goal_pose:=false 면 구독하지 않는다. 실제 경로 계획 데모는
   ares_planning/launch/web_nav_demo.launch.py (ui_mock 없이 planner + follower + fake_go2) 를 쓴다.
 * 고정 시나리오 (ares_ui/mock_scenario.py 상단 상수: 탐색 지점 3곳 등)
-  - /robot1/odom, /robot2/odom: publish_rate(기본 20 Hz)
-  - /robot1/plan, /robot2/plan, /robot1/trail, /victims, /mission/state: 2 Hz
+  - /scout/odom, /support/odom: publish_rate(기본 20 Hz)
+  - /scout/plan, /support/plan, /scout/trail, /victims, /mission/state: 2 Hz
   - /mission/state 는 바뀌는 즉시 한 번 더 발행
 """
 
@@ -26,18 +26,19 @@ from ares_ui.hospital_map import build_hospital_map
 from ares_ui.map_geometry import quaternion_from_yaw, yaw_from_quaternion
 from ares_ui.mock_scenario import DEFAULT_SPEED, MockScenario
 
+# 파라미터 이름의 robot1 = scout, robot2 = support (팀 아키텍처의 namespace. 웹 ui_web/src/config/robots.ts)
 TOPIC_DEFAULTS = {
     'map_topic': '/map',
-    'robot1_odom_topic': '/robot1/odom',
-    'robot2_odom_topic': '/robot2/odom',
-    'robot1_plan_topic': '/robot1/plan',
-    'robot2_plan_topic': '/robot2/plan',
-    'robot1_trail_topic': '/robot1/trail',
+    'robot1_odom_topic': '/scout/odom',
+    'robot2_odom_topic': '/support/odom',
+    'robot1_plan_topic': '/scout/plan',
+    'robot2_plan_topic': '/support/plan',
+    'robot1_trail_topic': '/scout/trail',
     'victims_topic': '/victims',
     'mission_state_topic': '/mission/state',
     'start_service': '/mission/start',
     'stop_service': '/mission/stop',
-    'robot1_goal_topic': '/robot1/goal_pose',
+    'robot1_goal_topic': '/scout/goal_pose',
 }
 SLOW_RATE_HZ = 2.0
 

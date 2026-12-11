@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { isMissionState, phaseOf, PHASE_LABELS, stateLabel } from '../config/missionStates'
 import { SERVICES, type ServiceKind } from '../config/rosNames'
 import { isValidWsUrl } from '../config/wsUrl'
-import type { AresStore, ConnStatus, RobotId } from '../ros/store'
+import { robotDef, ROBOT_IDS, type RobotId } from '../config/robots'
+import type { AresStore, ConnStatus } from '../ros/store'
 import { COLORS, ROBOT_COLORS } from '../theme'
 
 const CONN_TEXT: Record<ConnStatus, string> = {
@@ -130,14 +131,15 @@ function HeadingIcon({ yaw }: { yaw: number }) {
 
 function RobotRow({ store, id }: { store: AresStore; id: RobotId }) {
   const r = store.robots[id]
+  const def = robotDef(id)
   const deg = (Math.atan2(Math.sin(r.yaw), Math.cos(r.yaw)) * 180) / Math.PI
   const v = (text: string, unit?: string) => (r.hasPose ? <>{text}{unit && <small>{unit}</small>}</> : '—')
   return (
     <div className={`robot ${r.online ? 'online' : 'offline'}`}>
       <div className="robot-head">
         <i className="robot-swatch" style={{ background: r.online ? ROBOT_COLORS[id] : COLORS.offline }} />
-        <span className="robot-name">{id}호기</span>
-        <span className="robot-role">{id === 1 ? '정찰' : '지원'}</span>
+        <span className="robot-name">{def.label}</span>
+        <span className="robot-role">{def.role}</span>
         <span className={`status ${r.online ? 'ok' : ''}`}>{r.online ? '수신 중' : '연결 끊김'}</span>
       </div>
       <dl className="metrics">
@@ -154,9 +156,12 @@ export function RobotsPanel({ store }: { store: AresStore }) {
   return (
     <section className="panel section">
       <div className="section-head"><h2>로봇</h2></div>
-      <RobotRow store={store} id={1} />
-      <div className="divider" />
-      <RobotRow store={store} id={2} />
+      {ROBOT_IDS.map((id, k) => (
+        <Fragment key={id}>
+          {k > 0 && <div className="divider" />}
+          <RobotRow store={store} id={id} />
+        </Fragment>
+      ))}
     </section>
   )
 }

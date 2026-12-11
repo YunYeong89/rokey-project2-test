@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { planStatusView } from '../config/planStatus'
-import { GOAL_MIN_DRAG_PX, GOAL_TOPICS, GOAL_WARNING_MS, PLAN_STATUS_TOPICS } from '../config/rosNames'
+import { robotDef, ROBOTS, ROBOT_IDS, type RobotId } from '../config/robots'
+import { GOAL_MIN_DRAG_PX, GOAL_WARNING_MS, ROBOT_TOPICS } from '../config/rosNames'
 import {
   canvasToWorld, CELL_PROBLEM_TEXT, cellProblemAt, DEFAULT_MAP_INFO, fitView, goalFromDrag, zoomAt,
   type GoalPose, type Point, type View,
 } from '../map/mapGeometry'
 import { renderMap } from '../map/mapRenderer'
 import { formatGoal } from '../ros/goalPose'
-import { ROBOT_IDS, type AresStore, type RobotId } from '../ros/store'
+import type { AresStore } from '../ros/store'
+
+/** 로봇 색을 CSS 변수 --rc 로 (styles.css 의 .robot-pick · .map-status · .sw-robot 등이 쓴다) */
+const robotColorVar = (id: RobotId) => ({ '--rc': robotDef(id).color }) as React.CSSProperties
 
 interface Props {
   store: AresStore
@@ -19,7 +23,7 @@ interface Props {
  * 지도 캔버스. 그리기는 requestAnimationFrame 에서 store 를 직접 읽는다.
  * 기본 모드: 왼쪽 드래그 = 지도 이동. "목표 지정" 모드 (버튼 또는 G 키): 클릭 = 목표 위치,
  * 누른 채 끌기 = 방향. 오른쪽·가운데 버튼 드래그는 어느 모드에서나 지도 이동. 휠 = 확대/축소.
- * 목표를 받을 로봇은 "1호기 / 2호기" 버튼 또는 1 · 2 키로 고른다 (/robot1/goal_pose, /robot2/goal_pose).
+ * 목표를 받을 로봇은 로봇 버튼 (scout / support) 또는 숫자 키 (config/robots.ts 의 key) 로 고른다 → /<id>/goal_pose.
  */
 export function MapCanvas({ store, onGoal }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -34,8 +38,8 @@ export function MapCanvas({ store, onGoal }: Props) {
   const lastMapSeq = useRef(0)
   const [cursor, setCursor] = useState<Point | null>(null)
   const [goalMode, setGoalMode] = useState(false)
-  const [goalRobot, setGoalRobot] = useState<RobotId>(1)
-  const goalRobotRef = useRef<RobotId>(1)
+  const [goalRobot, setGoalRobot] = useState<RobotId>(ROBOT_IDS[0])
+  const goalRobotRef = useRef<RobotId>(ROBOT_IDS[0])
   goalRobotRef.current = goalRobot
   const [, rerender] = useState(0)
 
@@ -123,7 +127,7 @@ export function MapCanvas({ store, onGoal }: Props) {
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
       if (e.ctrlKey || e.metaKey || e.altKey) return
       if (e.key === 'Escape' && goalMode) cancelGoal()
-      else if (e.key === '1' || e.key === '2') setGoalRobot(Number(e.key) as RobotId)
+      else if (ROBOTS.some((r) => r.key === e.key)) setGoalRobot(ROBOTS.find((r) => r.key === e.key)!.id)
       else if (e.key === 'g' || e.key === 'G') {
         if (goalMode) cancelGoal()
         else setGoalMode(true)
@@ -214,10 +218,10 @@ export function MapCanvas({ store, onGoal }: Props) {
             const code = store.planStatuses[id]
             const status = planStatusView(code)
             return (
-              <div key={id} className={`map-status r${id} tone-${status.tone}`} role="status"
-                title={`${PLAN_STATUS_TOPICS[id].name}: ${code ?? '(아직 없음)'}`}>
+              <div key={id} className={`map-status tone-${status.tone}`} role="status"
+                style={robotColorVar(id)} title={`${ROBOT_TOPICS[id].planStatus.name}: ${code ?? '(아직 없음)'}`}>
                 <i className="state-dot" />
-                <span className="map-status-label">{id}호기</span>
+                <span className="map-status-label">{robotDef(id).label}</span>
                 <b>{status.label}</b>
                 {code && <span className="code">{code}</span>}
               </div>
@@ -227,13 +231,15 @@ export function MapCanvas({ store, onGoal }: Props) {
 
         {goalMode ? (
           <div className="map-hint" role="status">
-            <b className={`r${goalRobot}`}>{goalRobot}호기 목표 지정</b> 지도를 클릭하세요 · 누른 채 끌면 방향 ·
-            벽·미지 영역은 불가 · <kbd>1</kbd> <kbd>2</kbd> 로봇 바꾸기 · <kbd>Esc</kbd> 취소
+            <b style={robotColorVar(goalRobot)}>{robotDef(goalRobot).label} 목표 지정</b> 지도를 클릭하세요 · 누른 채
+            끌면 방향 · 벽·미지 영역은 불가 · {ROBOTS.map((r) => <kbd key={r.id}>{r.key}</kbd>)} 로봇 바꾸기 ·
+            <kbd>Esc</kbd> 취소
           </div>
         ) : (
           <div className="map-legend">
-            <span><i className="sw sw-r1" />1호기</span>
-            <span><i className="sw sw-r2" />2호기</span>
+            {ROBOTS.map((r) => (
+              <span key={r.id}><i className="sw sw-robot" style={robotColorVar(r.id)} />{r.label}</span>
+            ))}
             <span><i className="sw sw-victim" />요구조자</span>
             <span><i className="sw sw-goal" />목표</span>
             <span><i className="sw sw-trail" />지나온 길</span>
@@ -251,14 +257,15 @@ export function MapCanvas({ store, onGoal }: Props) {
 
         <div className="map-controls" role="group" aria-label="지도 보기">
           {ROBOT_IDS.map((id) => (
-            <button key={id} className={`robot-pick r${id} ${goalRobot === id ? 'on' : ''}`}
-              aria-pressed={goalRobot === id} title={`목표 받을 로봇: ${id}호기 (${GOAL_TOPICS[id].name}) · 단축키 ${id}`}
+            <button key={id} className={`robot-pick ${goalRobot === id ? 'on' : ''}`} style={robotColorVar(id)}
+              aria-pressed={goalRobot === id}
+              title={`목표 받을 로봇: ${robotDef(id).label} (${ROBOT_TOPICS[id].goal.name}) · 단축키 ${robotDef(id).key}`}
               onClick={() => setGoalRobot(id)}>
-              {id}호기
+              {robotDef(id).label}
             </button>
           ))}
-          <button className={`goal r${goalRobot} ${goalMode ? 'on' : ''}`} aria-pressed={goalMode}
-            title={`${goalRobot}호기 목표 지정 (${GOAL_TOPICS[goalRobot].name}) · 단축키 G`}
+          <button className={`goal ${goalMode ? 'on' : ''}`} aria-pressed={goalMode} style={robotColorVar(goalRobot)}
+            title={`${robotDef(goalRobot).label} 목표 지정 (${ROBOT_TOPICS[goalRobot].goal.name}) · 단축키 G`}
             onClick={() => (goalMode ? cancelGoal() : setGoalMode(true))}>
             {goalMode ? '지정 취소' : '목표 지정'}
           </button>

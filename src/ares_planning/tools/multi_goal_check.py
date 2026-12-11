@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """로봇마다 다른 goal_pose 를 보내고 plan_status 가 ARRIVED 가 될 때까지 지켜본다 (시스템 ROS 2 Jazzy).
 
-  python3 src/ares_planning/tools/multi_goal_check.py --goal robot1=8.0,3.0 --goal robot2=-4.8,10.0
-  python3 src/ares_planning/tools/multi_goal_check.py --goal robot1=8.0,3.0 --timeout 180
+  python3 src/ares_planning/tools/multi_goal_check.py --goal scout=8.0,3.0 --goal support=-4.8,10.0
+  python3 src/ares_planning/tools/multi_goal_check.py --goal scout=8.0,3.0 --timeout 180
 
 로봇별로 상태 변화 (시각 포함), 도착 시간, 마지막 odom 위치와 목표까지 거리를 출력한다.
 모든 로봇이 ARRIVED 면 종료 코드 0, 하나라도 FAILED · NO_PATH · 시간 초과면 1.

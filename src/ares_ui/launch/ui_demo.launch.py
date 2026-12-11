@@ -51,7 +51,7 @@ def generate_launch_description():
         DeclareLaunchArgument('mock_speed', default_value='0.5',
                               description='ui_mock 로봇 속도 [m/s], 소수점으로 (예: 2.0)'),
         DeclareLaunchArgument('mock_follow_goal', default_value='true',
-                              description='ui_mock 이 /robot1/goal_pose 로 1호기를 직선 이동할지'),
+                              description='ui_mock 이 /scout/goal_pose 로 scout 를 직선 이동할지'),
         rosbridge,
         mock,
     ])

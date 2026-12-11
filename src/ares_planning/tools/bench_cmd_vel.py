@@ -3,12 +3,12 @@
 
 정해진 로봇에만 cmd_vel 을 보내면서, 모든 로봇의 odom 을 받아 숫자로 남긴다.
 
-  # 한 대: robot1 에 0.3 m/s 30 초
-  python3 src/ares_planning/tools/bench_cmd_vel.py --robots robot1 --cmd robot1=0.3 --duration 30
-  # 두 대 중 robot1 만 (robot2 는 명령 없음 → 제자리여야 한다)
-  python3 src/ares_planning/tools/bench_cmd_vel.py --robots robot1,robot2 --cmd robot1=0.3 --duration 30
+  # 한 대: scout 에 0.3 m/s 30 초
+  python3 src/ares_planning/tools/bench_cmd_vel.py --robots scout --cmd scout=0.3 --duration 30
+  # 두 대 중 scout 만 (support 는 명령 없음 → 제자리여야 한다)
+  python3 src/ares_planning/tools/bench_cmd_vel.py --robots scout,support --cmd scout=0.3 --duration 30
   # 두 대 정지 60 초 (명령 없이 관찰만)
-  python3 src/ares_planning/tools/bench_cmd_vel.py --robots robot1,robot2 --duration 60
+  python3 src/ares_planning/tools/bench_cmd_vel.py --robots scout,support --duration 60
 
 측정 항목 (로봇별)
   odom Hz, 최대 수신 간격, 시작 · 끝 위치, 이동 거리, 평균 전진 속도, 최저 높이 z,
@@ -38,7 +38,7 @@ JUMP_M = 0.5
 
 
 def parse_cmd(items):
-    """['robot1=0.3', 'robot2=0.3,0,0.2'] → {'robot1': (0.3, 0, 0), ...} (vx[,vy,wz])."""
+    """['scout=0.3', 'support=0.3,0,0.2'] → {'scout': (0.3, 0, 0), ...} (vx[,vy,wz])."""
     out = {}
     for it in items or []:
         name, _, val = it.partition("=")
@@ -148,7 +148,7 @@ class SysSampler(threading.Thread):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--robots", default="robot1", help="관찰할 namespace, 쉼표로 (기본 robot1)")
+    ap.add_argument("--robots", default="scout", help="관찰할 namespace, 쉼표로 (기본 scout)")
     ap.add_argument("--cmd", action="append", default=[],
                     help="명령 보낼 로봇: ns=vx[,vy,wz] (여러 번). 없으면 관찰만")
     ap.add_argument("--duration", type=float, default=30.0, help="측정 시간 [s]")

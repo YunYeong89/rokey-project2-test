@@ -124,8 +124,7 @@ h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); letter-
 .map-legend { top: 12px; left: 12px; display: flex; gap: 14px; padding: 6px 12px; }
 .map-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .sw { display: inline-block; flex: none; }
-.sw-r1, .sw-r2 { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid var(--r1); }
-.sw-r2 { border-bottom-color: var(--r2); }
+.sw-robot { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid var(--rc, var(--r1)); }
 .sw-victim { width: 9px; height: 9px; border-radius: 50%; background: var(--err); }
 .sw-goal { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--r1); box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 5px var(--r1); }
 .sw-trail { width: 16px; height: 3px; background: var(--r1); opacity: 0.4; border-radius: 1px; }
@@ -138,12 +137,11 @@ h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); letter-
 }
 .map-controls button.fit, .map-controls button.goal { font-size: 12px; }
 .map-controls button.goal.on { background: var(--accent); color: #fff; }
-.map-controls button.goal.on.r2 { background: var(--r2); color: #1a1206; }
-/* 목표 받을 로봇 고르기 (1호기 파랑 · 2호기 주황) */
+.map-controls button.goal.on { background: var(--rc, var(--accent)); color: #0d1117; }
+/* 목표 받을 로봇 고르기: 색은 config/robots.ts → --rc */
 .map-controls button.robot-pick { font-size: 12px; color: var(--text-2); }
-.map-controls button.robot-pick.on.r1 { color: var(--r1); box-shadow: inset 0 -2px 0 var(--r1); }
-.map-controls button.robot-pick.on.r2 { color: var(--r2); box-shadow: inset 0 -2px 0 var(--r2); }
-.map-hint b.r2 { color: var(--r2); }
+.map-controls button.robot-pick.on { color: var(--rc); box-shadow: inset 0 -2px 0 var(--rc); }
+.map-hint b[style] { color: var(--rc); }
 .map-controls .sep { width: 1px; margin: 4px 2px; background: var(--line); }
 .map-wrap.goal-mode canvas, .map-wrap.goal-mode canvas:active { cursor: crosshair; }
 .map-hint {
@@ -157,7 +155,7 @@ h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); letter-
 .map-empty { top: 12px; left: 50%; transform: translateX(-50%); padding: 6px 12px; color: var(--text-2); }
 .map-cursor .cell-bad { color: var(--err); }
 
-/* 경로 상태 배지 (/robot1/plan_status): 오른쪽 위. NO_PATH · FAILED 는 빨간색 */
+/* 경로 상태 배지 (/<ns>/plan_status, 로봇마다 하나): 오른쪽 위. NO_PATH · FAILED 는 빨간색 */
 .map-status-stack {
   position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
 }
@@ -167,8 +165,7 @@ h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); letter-
   background: rgba(13, 17, 23, 0.82); backdrop-filter: blur(6px); border: 1px solid var(--line);
 }
 .map-status .map-status-label { color: var(--text-3); font-size: 12px; }
-.map-status.r1 .map-status-label { color: var(--r1); }
-.map-status.r2 .map-status-label { color: var(--r2); }
+.map-status[style] .map-status-label { color: var(--rc); }
 .map-status b { font-weight: 700; }
 .map-status.tone-neutral { color: var(--text-2); }
 .map-status.tone-ok { border-color: rgba(63, 182, 139, 0.5); }

@@ -3,27 +3,30 @@
  * 실제 로봇/mission_fsm 에 맞춰 이름을 바꿀 때는 이 파일만 고치면 된다.
  */
 
+import { perRobot, type RobotId } from './robots'
+
 export const DEFAULT_WS_URL = 'ws://localhost:9090'
 
 export const TOPICS = {
   map: { name: '/map', type: 'nav_msgs/msg/OccupancyGrid' },
-  robot1Odom: { name: '/robot1/odom', type: 'nav_msgs/msg/Odometry' },
-  robot2Odom: { name: '/robot2/odom', type: 'nav_msgs/msg/Odometry' },
-  robot1Plan: { name: '/robot1/plan', type: 'nav_msgs/msg/Path' },
-  robot2Plan: { name: '/robot2/plan', type: 'nav_msgs/msg/Path' },
-  /** PLANNING / NO_PATH / FOLLOWING / ARRIVED / FAILED (config/planStatus.ts) */
-  robot1PlanStatus: { name: '/robot1/plan_status', type: 'std_msgs/msg/String' },
-  robot2PlanStatus: { name: '/robot2/plan_status', type: 'std_msgs/msg/String' },
   victims: { name: '/victims', type: 'geometry_msgs/msg/PoseArray' },
   missionState: { name: '/mission/state', type: 'std_msgs/msg/String' },
-  /** 웹에서 발행 (지도에서 목표 지정) */
-  robot1Goal: { name: '/robot1/goal_pose', type: 'geometry_msgs/msg/PoseStamped' },
-  robot2Goal: { name: '/robot2/goal_pose', type: 'geometry_msgs/msg/PoseStamped' },
 } as const
 
-/** 로봇 번호 → 목표 · 경로 상태 토픽 (지도에서 1호기 · 2호기를 골라 목표 지정) */
-export const GOAL_TOPICS = { 1: TOPICS.robot1Goal, 2: TOPICS.robot2Goal } as const
-export const PLAN_STATUS_TOPICS = { 1: TOPICS.robot1PlanStatus, 2: TOPICS.robot2PlanStatus } as const
+/** 로봇 하나의 토픽 (namespace = 로봇 id, 로봇 목록은 config/robots.ts) */
+export function robotTopics(id: RobotId) {
+  return {
+    odom: { name: `/${id}/odom`, type: 'nav_msgs/msg/Odometry' },
+    plan: { name: `/${id}/plan`, type: 'nav_msgs/msg/Path' },
+    /** PLANNING / NO_PATH / FOLLOWING / ARRIVED / FAILED (config/planStatus.ts) */
+    planStatus: { name: `/${id}/plan_status`, type: 'std_msgs/msg/String' },
+    /** 웹에서 발행 (지도에서 로봇을 고르고 목표 지정) */
+    goal: { name: `/${id}/goal_pose`, type: 'geometry_msgs/msg/PoseStamped' },
+  } as const
+}
+
+export type RobotTopics = ReturnType<typeof robotTopics>
+export const ROBOT_TOPICS: Record<RobotId, RobotTopics> = perRobot(robotTopics)
 
 export const SERVICES = {
   start: { name: '/mission/start', type: 'std_srvs/srv/Trigger', label: '출동' },

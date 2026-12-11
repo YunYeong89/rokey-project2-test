@@ -9,8 +9,8 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from go2_bridge_core import CmdVelHolder  # noqa: E402
 from go2_multi_core import (  # noqa: E402
-    DEFAULT_BASE_FRAME, DEFAULT_ODOM_FRAME, DEFAULT_SPAWNS, PerfLog, format_perf, frame_name, is_own_body,
-    min_spawn_gap, parse_spawns, robot_ns, robot_prim)
+    DEFAULT_BASE_FRAME, DEFAULT_NAMES, DEFAULT_ODOM_FRAME, DEFAULT_SPAWNS, PerfLog, format_perf, frame_name, is_own_body,
+    min_spawn_gap, parse_names, parse_spawns, robot_prim)
 
 
 def test_parse_spawns_default_two():
@@ -36,21 +36,36 @@ def test_min_spawn_gap():
 
 
 def test_names_and_frames():
-    assert robot_prim(1) == "/World/Go2_1"
-    assert robot_ns(2) == "robot2"
-    assert frame_name(DEFAULT_ODOM_FRAME, "robot1") == "robot1/odom"
-    assert frame_name(DEFAULT_BASE_FRAME, "robot2") == "robot2/base_link"
-    assert frame_name("odom", "robot2") == "odom"          # 접두사 없이 쓰는 경우
+    assert parse_names(DEFAULT_NAMES) == ["scout", "support"]
+    assert parse_names("scout, support", 1) == ["scout"]
+    assert robot_prim("scout") == "/World/Go2_scout"
+    assert robot_prim("support") == "/World/Go2_support"
+    assert frame_name(DEFAULT_ODOM_FRAME, "scout") == "scout/odom"
+    assert frame_name(DEFAULT_BASE_FRAME, "support") == "support/base_link"
+    assert frame_name("odom", "support") == "odom"          # 접두사 없이 쓰는 경우
+
+
+@pytest.mark.parametrize("bad", ["Scout,support", "scout,scout", "1st", "sc-out", "scout/x"])
+def test_parse_names_rejects(bad):
+    with pytest.raises(ValueError):
+        parse_names(bad)
+
+
+def test_parse_names_too_few():
+    with pytest.raises(ValueError):
+        parse_names("scout", 2)
 
 
 @pytest.mark.parametrize("path, own, expected", [
-    ("/World/Go2_1/base/collisions", "/World/Go2_1", True),
-    ("/World/Go2_1", "/World/Go2_1", True),
-    ("/World/Go2_2/FL_calf/collisions", "/World/Go2_1", False),   # 다른 로봇 = 장애물
-    ("/World/Go2_10/base", "/World/Go2_1", False),                # 접두사만 같은 다른 로봇
-    ("/World/Hospital/Floor", "/World/Go2_1", False),
-    ("", "/World/Go2_1", False),
-    (None, "/World/Go2_1", False),
+    ("/World/Go2_scout/base/collisions", "/World/Go2_scout", True),
+    ("/World/Go2_scout", "/World/Go2_scout", True),
+    ("/World/Go2_support/FL_calf/collisions", "/World/Go2_scout", False),   # 다른 로봇 = 장애물
+    ("/World/Go2_scout2/base", "/World/Go2_scout", False),                  # 접두사만 같은 다른 로봇
+    ("/World/Go2_1/base", "/World/Go2_1", True),
+    ("/World/Go2_10/base", "/World/Go2_1", False),
+    ("/World/Hospital/Floor", "/World/Go2_scout", False),
+    ("", "/World/Go2_scout", False),
+    (None, "/World/Go2_scout", False),
 ])
 def test_is_own_body(path, own, expected):
     assert is_own_body(path, own) is expected
@@ -58,8 +73,8 @@ def test_is_own_body(path, own, expected):
 
 def test_old_prefix_rule_would_ignore_other_robot():
     # 한 대 브리지의 규칙 ("/World/Go2" in path) 은 두 로봇을 모두 자기 몸으로 본다 → 쓰면 안 되는 이유
-    assert "/World/Go2" in "/World/Go2_2/base"
-    assert not is_own_body("/World/Go2_2/base", "/World/Go2_1")
+    assert "/World/Go2" in "/World/Go2_support/base"
+    assert not is_own_body("/World/Go2_support/base", "/World/Go2_scout")
 
 
 def test_cmd_holders_are_independent():
@@ -67,7 +82,7 @@ def test_cmd_holders_are_independent():
     h1.on_cmd(10.0, 0.3, 0.0, 0.0)
     assert h1.get(10.1) == (0.3, 0.0, 0.0)
     assert h2.get(10.1) == (0.0, 0.0, 0.0)
-    h2.hold_zero(10.1, 1.0)                      # 2호기 넘어짐 → 1호기 명령은 그대로
+    h2.hold_zero(10.1, 1.0)                      # support 넘어짐 → scout 명령은 그대로
     assert h1.get(10.2) == (0.3, 0.0, 0.0)
     assert h1.get(10.7) == (0.0, 0.0, 0.0)       # 0.5 s 타임아웃은 로봇별
 
@@ -157,3 +172,87 @@ def test_dc_motor_effort_vectorized_pd():
     assert tau[:8] == pytest.approx([23.7] * 8) and tau[8:] == pytest.approx([45.43] * 4)
     tau = dc_motor_effort(q, q, np.full(12, 2.0), 25.0, 0.5, sat, vlim, elim)
     assert tau == pytest.approx(np.full(12, -1.0))               # 감쇠만
+
+
+# ---- 라이다 · 시뮬레이션 시간 · 추적 카메라 · spawn 기록 ----------------------------------------
+from go2_multi_core import (  # noqa: E402
+    FollowCamSmoother, LidarSchedule, finish_range, lidar_angles, parse_res, sim_stamp, spawn_poses_yaml)
+
+
+def test_lidar_angles_360_one_degree():
+    a, amin, amax, inc = lidar_angles()
+    assert len(a) == 360
+    assert amin == pytest.approx(-math.pi)
+    assert inc == pytest.approx(math.radians(1.0))
+    assert amax == pytest.approx(math.pi - inc)
+    assert (amax - amin) / inc + 1 == pytest.approx(360)      # LaserScan 점 개수 규칙
+
+
+def test_finish_range_rep117():
+    assert finish_range(None) == math.inf
+    assert finish_range(12.5) == math.inf
+    assert finish_range(0.05) == -math.inf
+    assert finish_range(3.25) == 3.25
+
+
+def test_lidar_schedule_10hz_spread():
+    sch = LidarSchedule(2, step_hz=50, rate_hz=10)
+    assert sch.period == 5
+    fired = [[k for k in range(2) if sch.due(step, k)] for step in range(10)]
+    assert sum(len(f) for f in fired) == 4                 # 0.2 s 에 로봇마다 2 번 = 10 Hz
+    assert all(len(f) <= 1 for f in fired)                 # 같은 스텝에 몰리지 않음
+    assert sch.due(0, 0) and sch.due(2, 1)
+
+
+def test_sim_stamp():
+    assert sim_stamp(0.0) == (0, 0)
+    assert sim_stamp(12.02) == (12, 20_000_000)
+    assert sim_stamp(1.9999999999) == (2, 0)
+    assert sim_stamp(-1.0) == (0, 0)
+
+
+def test_follow_cam_behind_and_above():
+    c = FollowCamSmoother(1.0, 2.0, 0.0, back=1.5, up=0.8)
+    eye, tgt = c.pose()
+    assert eye == pytest.approx((-0.5, 2.0, 0.8))
+    assert tgt[:2] == pytest.approx((1.0, 2.0))
+    c2 = FollowCamSmoother(0.0, 0.0, math.pi / 2)
+    assert c2.pose()[0][:2] == pytest.approx((0.0, -1.5), abs=1e-9)
+
+
+def test_follow_cam_smooths_gait_wobble():
+    c = FollowCamSmoother(0.0, 0.0, 0.0, tau=0.35)
+    ys = []
+    for k in range(100):                                   # 걸음 흔들림: y ±3 cm, 5 Hz
+        c.update(0.0, 0.03 * math.sin(2 * math.pi * 5 * k * 0.02), 0.0, 0.02)
+        ys.append(c.y)
+    assert max(abs(v) for v in ys[50:]) < 0.006            # 1/5 이하로 줄어든다
+    for _ in range(200):                                   # 실제 이동은 따라간다
+        c.update(3.0, 0.0, 0.0, 0.02)
+    assert c.x == pytest.approx(3.0, abs=1e-3)
+
+
+def test_follow_cam_yaw_wraps():
+    c = FollowCamSmoother(0.0, 0.0, math.radians(179.0), tau=0.1)
+    c.update(0.0, 0.0, math.radians(-179.0), 0.02)
+    assert abs(c.yaw) > math.radians(178.0)                # 0° 쪽으로 반 바퀴 돌지 않음
+
+
+def test_parse_res():
+    assert parse_res("640x360") == (640, 360)
+    with pytest.raises(ValueError):
+        parse_res("8x8")
+
+
+def test_spawn_poses_yaml():
+    text = spawn_poses_yaml([{"name": "scout", "x": -6.0, "y": 10.0, "yaw": math.pi, "prim": "/World/Go2_scout"},
+                             {"name": "support", "x": -4.8, "y": 4.0, "yaw": 0.0}], "t")
+    assert "robots:\n  scout:\n    x: -6.0000\n    y: 10.0000\n    yaw: 3.1416\n    yaw_deg: 180.00" in text
+    assert "  support:\n" in text and "prim: /World/Go2_scout" in text
+    try:
+        import yaml
+    except ImportError:
+        return
+    d = yaml.safe_load(text)
+    assert d["robots"]["support"]["x"] == pytest.approx(-4.8)
+    assert d["frame_id"] == "map"

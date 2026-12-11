@@ -238,18 +238,18 @@ GUI (불 켬), ROS_DOMAIN_ID 101: Go2 가 (-15.69, 3.85) 에서 끼어 약 3 분
   원본 스크립트도 같은 씬 USD 를 쓴다. Go2 에셋 쪽 문제로 보고 손대지 않았다.
 - 정책 학습 설정의 모터 토크 상한은 23.7 / 23.7 / 45.43 인데 원본 스크립트는 35 를 쓴다 (원본 그대로 둠).
 
-## 두 대 실행 (Isaac Go2 x 2, ROS_DOMAIN_ID 102)
+## 두 대 실행 (Isaac Go2 scout · support, ROS_DOMAIN_ID 102, sim time)
 
-Isaac 한 씬에 Go2 두 대 (`/World/Go2_1`, `/World/Go2_2`) 를 띄우고, 로봇마다 `/robotN/cmd_vel` → RL 정책 → `/robotN/odom` · TF 를 낸다.
+Isaac 한 씬에 Go2 두 대 (`/World/Go2_scout`, `/World/Go2_support`) 를 띄우고, 로봇마다 `/<ns>/cmd_vel` → RL 정책 → `/<ns>/odom` · TF 를 낸다.
 한 대 브리지 (`run_go2_ros_bridge.py`) 는 그대로 두고 새 파일로 만들었다.
-**ROS_DOMAIN_ID 는 102** 를 쓴다 (같은 네트워크의 다른 로봇 PC 가 101 에서 `/robot1` 을 쓴다). 모든 터미널에서 `export ROS_DOMAIN_ID=102`.
+**ROS_DOMAIN_ID 는 102** 를 쓴다 (같은 네트워크의 다른 로봇 PC 가 101 에서 `/scout` 을 쓴다). 모든 터미널에서 `export ROS_DOMAIN_ID=102`.
 
 ```text
-                         ┌─ /robot1/path_planner ─plan─▶ /robot1/path_follower ─cmd_vel─┐
+                         ┌─ /scout/path_planner ─plan─▶ /scout/path_follower ─cmd_vel─┐
 goal_pose (웹 / CLI) ────┤                                                              ├─▶ Isaac 두 대 브리지
-                         └─ /robot2/path_planner ─plan─▶ /robot2/path_follower ─cmd_vel─┘   (정책 1 개, (2, 235) 묶음 추론)
-/map (공용) ◀ map_server                                  /robotN/odom · TF robotN/odom → robotN/base_link ◀──┘
-TF: map → robot1/odom, map → robot2/odom (static, 항등: Isaac world = map)
+                         └─ /support/path_planner ─plan─▶ /support/path_follower ─cmd_vel─┘   (정책 1 개, (2, 235) 묶음 추론)
+/map (공용) ◀ map_server                                  /<ns>/odom · TF <ns>/odom → <ns>/base_link ◀──┘
+TF: map → scout/odom, map → support/odom (static, 항등: Isaac world = map)
 ```
 
 ### 파일
@@ -258,8 +258,9 @@ TF: map → robot1/odom, map → robot2/odom (static, 항등: Isaac world = map)
 |---|---|
 | `isaacpjt/scripts/run_go2_multi_bridge.py` | N 대 브리지 (기본 2). 로봇별 높이 스캔 · 넘어짐 reset · 명령, 정책은 한 번 로드해 묶어서 추론, 성능 로그 |
 | `isaacpjt/scripts/run_multi_bridge.sh` | 위 스크립트를 `run_bridge.sh` 환경으로 실행 (기본 `ROS_DOMAIN_ID=102`) |
+| `src/ares_planning/tools/scan_png.py` | 라이다 한 장을 PNG 로 (브리지 `--lidar-dump` JSON: 맞은 대상별 색, 또는 `/<ns>/scan` 토픽) |
 | `isaacpjt/scripts/go2_multi_core.py` | Isaac 없이 테스트하는 부분 (spawn 파싱, 자기 몸 판정, frame 이름, 성능 로그) |
-| `src/ares_planning/launch/multi_robot_demo.launch.py` | 공용 `/map`, `map → robotN/odom`, 로봇별 planner · follower (+ `use_fake_go2`), rosbridge 9090 |
+| `src/ares_planning/launch/multi_robot_demo.launch.py` | 공용 `/map`, `map → <ns>/odom`, 로봇별 planner · follower (+ `use_fake_go2`), rosbridge 9090 |
 | `src/ares_planning/tools/bench_cmd_vel.py` | 정한 로봇에만 cmd_vel 을 보내며 모든 로봇의 odom Hz · 이동 · GPU · CPU 를 잰다 |
 | `src/ares_planning/tools/multi_goal_check.py` | 로봇마다 다른 goal_pose 를 보내고 ARRIVED 까지 지켜본다 |
 | `src/ares_planning/tools/gait_check.py` | 직진 · 회전 명령을 보내고 속도 추종 오차 · 넘어짐 · 몸 높이를 잰다 (아래 걸음 품질 비교) |
@@ -268,15 +269,15 @@ TF: map → robot1/odom, map → robot2/odom (static, 항등: Isaac world = map)
 
 | 옵션 | 기본값 | 뜻 |
 |---|---|---|
-| `--robots N` | `2` | 로봇 대수 |
+| `--names` | `scout,support` | 로봇 이름 = namespace (`--robots N` 은 앞의 N 개) |
 | `--spawns "x,y,yaw;x,y,yaw"` | `-4.8,4.0,0.0;-2.0,4.0,0.0` | 시작 위치 (spawn 주변 1.55 m 잔해는 모든 spawn 기준으로 치운다) |
 | `--odom-frame` / `--base-frame` | `{ns}/odom` / `{ns}/base_link` | TF frame 템플릿. 접두사 없이: `--odom-frame odom --base-frame base_link` |
-| `--trace 디렉터리` | `~/ares_logs/multi_trace_<시각>/` | 로봇별 `robotN.csv` |
+| `--trace 디렉터리` | `~/ares_logs/multi_trace_<시각>/` | 로봇별 `<ns>.csv` |
 | `--perf-period` / `--perf-csv` | `10` s / `~/ares_logs/multi_perf_<시각>.csv` | 성능 로그 (아래 표의 구간별 ms) |
 | `--torch-threads` | `2` | 정책 추론 CPU 스레드. torch 기본값 (= 코어 수 24) 은 불 + 창에서 Kit 과 CPU 를 다퉈 크게 느려진다 |
 | `--spin-per-frame` | `max(2, N)` | 프레임당 rclpy `spin_once` 횟수 (한 번 약 0.3 ms) |
 
-- 높이 스캔 레이는 **자기 몸만** 뚫고 지나가고 다른 로봇은 장애물로 본다 (`/World/Go2_1` 자신과 그 아래만 비교. `"/World/Go2"` 접두사 비교는 두 로봇을 다 무시하므로 쓰지 않는다).
+- 높이 스캔 레이는 **자기 몸만** 뚫고 지나가고 다른 로봇은 장애물로 본다 (`/World/Go2_scout` 자신과 그 아래만 비교. `"/World/Go2"` 접두사 비교는 두 로봇을 다 무시하므로 쓰지 않는다).
 - 넘어짐은 로봇별로 감지해 **그 로봇만** 자기 spawn 으로 되돌린다.
 - `--spawns` 값이 `-` 로 시작해도 된다 (`--spawns -3.0,10.0,0.0;...`).
 
@@ -291,13 +292,13 @@ ros2 launch ares_planning multi_robot_demo.launch.py use_fake_go2:=false stuck_t
 # 터미널 2: Isaac Go2 두 대 (창 + 불. 가볍게: --no-fire --headless)
 cd ~/ares-multi && isaacpjt/scripts/run_multi_bridge.sh
 
-# 터미널 3: 웹 → http://localhost:5173  지도 오른쪽 아래 [1호기 | 2호기] 로 로봇을 고르고 (키 1 · 2) [목표 지정] (키 G) 후 클릭
+# 터미널 3: 웹 → http://localhost:5173  지도 오른쪽 아래 [scout | support] 로 로봇을 고르고 (키 1 · 2) [목표 지정] (키 G) 후 클릭
 cd ~/ares-multi/ui_web && npm run dev
 
 # 터미널 4: 확인
 source /opt/ros/jazzy/setup.bash && source ~/ares-multi/install/setup.bash && export ROS_DOMAIN_ID=102
-python3 src/ares_planning/tools/multi_goal_check.py --goal robot1=-14.0,10.0 --goal robot2=-10.0,4.0   # 다른 목표 → 둘 다 ARRIVED
-python3 src/ares_planning/tools/bench_cmd_vel.py --robots robot1,robot2 --cmd robot1=0.3 --duration 15  # robot1 만 움직이는지
+python3 src/ares_planning/tools/multi_goal_check.py --goal scout=-14.0,10.0 --goal support=-10.0,4.0   # 다른 목표 → 둘 다 ARRIVED
+python3 src/ares_planning/tools/bench_cmd_vel.py --robots scout,support --cmd scout=0.3 --duration 15  # scout 만 움직이는지
 ros2 run tf2_tools view_frames                                                                         # TF 나무
 ```
 
@@ -325,25 +326,25 @@ ros2 run tf2_tools view_frames                                                  
 
 동작 (두 대, 창 + 불, 같은 세션에서 차례로):
 
-| 시험 | robot1 | robot2 | 결과 |
+| 시험 | scout | support | 결과 |
 |---|---|---|---|
 | 60 s 정지 | 0.46 m 흔들림, 넘어짐 0 | 0.00 m, 넘어짐 0 | odom 50 Hz |
-| `/robot1/cmd_vel` 만 0.3 m/s 15 s | 2.31 m 이동 (브리지 수신 273) | 0.00 m (수신 0) | 섞임 없음 |
-| `/robot2/cmd_vel` 만 0.3 m/s 15 s | 0.09 m (수신 그대로 301) | 5.42 m 이동 (수신 301) | 섞임 없음 |
+| `/scout/cmd_vel` 만 0.3 m/s 15 s | 2.31 m 이동 (브리지 수신 273) | 0.00 m (수신 0) | 섞임 없음 |
+| `/support/cmd_vel` 만 0.3 m/s 15 s | 0.09 m (수신 그대로 301) | 5.42 m 이동 (수신 301) | 섞임 없음 |
 | 두 대 동시 0.3 m/s 30 s | 넘어짐 0 | 넘어짐 0 | 49.6 / 49.7 Hz (둘 다 북쪽 벽에 닿아 이동은 적음) |
 
 목표 (headless 불 끔, `multi_goal_check.py`):
 
 | 로봇 · 시작 | 목표 | fake_go2 | Isaac |
 |---|---|---|---|
-| robot1 (-4.8, 4.0) | (8.0, 3.0) | ARRIVED 18.4 s, 0.195 m | FAILED: (0.9, 1.5) 에서 막힘. 무너진 I빔 `IBeam_01_Lobby_SouthEntry` (바닥 위 0.46 m) + 잔해 (0.2~0.34 m) 가 지도에 없다 |
-| robot2 (-2.0, 4.0) | (-4.8, 10.0) | ARRIVED 35.0 s, 0.229 m (`stuck_timeout:=60`) | FAILED: 같은 동쪽 통로로 가다 robot1 뒤 0.56 m 에서 막힘 (planner 는 다른 로봇을 모른다) |
-| robot1 (-6.0, 10.0, π) | (-14.0, 10.0) | — | **ARRIVED 15.0 s, 0.274 m** |
-| robot2 (-4.8, 4.0, π) | (-10.0, 4.0) | — | **ARRIVED 7.2 s, 0.293 m** |
+| scout (-4.8, 4.0) | (8.0, 3.0) | ARRIVED 18.4 s, 0.195 m | FAILED: (0.9, 1.5) 에서 막힘. 무너진 I빔 `IBeam_01_Lobby_SouthEntry` (바닥 위 0.46 m) + 잔해 (0.2~0.34 m) 가 지도에 없다 |
+| support (-2.0, 4.0) | (-4.8, 10.0) | ARRIVED 35.0 s, 0.229 m (`stuck_timeout:=60`) | FAILED: 같은 동쪽 통로로 가다 scout 뒤 0.56 m 에서 막힘 (planner 는 다른 로봇을 모른다) |
+| scout (-6.0, 10.0, π) | (-14.0, 10.0) | — | **ARRIVED 15.0 s, 0.274 m** |
+| support (-4.8, 4.0, π) | (-10.0, 4.0) | — | **ARRIVED 7.2 s, 0.293 m** |
 
-웹 (headless Chrome 으로 확인): `2` → `G` → (-10, 4) 클릭 → `/robot2/goal_pose` (-9.99, 4.01) 발행, 오른쪽 위 배지 "2호기 경로 계획 중 → 이동 중 → 도착", 목표 마커는 로봇 색 (1호기 파랑, 2호기 주황).
+웹 (headless Chrome 으로 확인): `2` → `G` → (-10, 4) 클릭 → `/support/goal_pose` (-9.99, 4.01) 발행, 오른쪽 위 배지 "support 경로 계획 중 → 이동 중 → 도착", 목표 마커는 로봇 색 (scout 파랑, support 주황).
 
-TF (`view_frames`, fake · Isaac 모두): `map → robot1/odom → robot1/base_link`, `map → robot2/odom → robot2/base_link` (odom → base_link 50.2 Hz).
+TF (`view_frames`, fake · Isaac 모두): `map → scout/odom → scout/base_link`, `map → support/odom → support/base_link` (odom → base_link 50.2 Hz).
 테스트: `isaacpjt/scripts/tests` 35 (새 `test_go2_multi_core.py` 27 포함), `ares_planning` 48, `ares_control` 14, `ares_ui` 43, `ui_web` 65 (vitest) 통과.
 
 ### 걸음 품질 비교 (모터 한계 · actuator · 에셋)
@@ -357,7 +358,7 @@ TF (`view_frames`, fake · Isaac 모두): `map → robot1/odom → robot1/base_l
 | `--asset` | `urdf` (기본) / `isaaclab` | isaaclab: Isaac Sim 5.1 에셋 `Isaac/Robots/Unitree/Go2/go2.usd` (관절 이름 · 순서가 정책 순서와 같다. 이름으로 매핑) |
 
 - 참고: URDF 에셋 USD 에도 이미 학습 값 (23.7 / 45.43 N·m, 30.1 / 15.7 rad/s) 이 들어 있는데, 원래 스크립트가 `set_max_efforts(35)` 로 덮어쓴다 (calf 는 학습보다 약하다).
-- `/robotN/reset_pose` (std_msgs/Empty) 를 보내면 그 로봇만 시작 위치로 되돌린다 (시험용).
+- `/<ns>/reset_pose` (std_msgs/Empty) 를 보내면 그 로봇만 시작 위치로 되돌린다 (시험용).
 - 측정: `src/ares_planning/tools/gait_check.py` (정지 3 s → 직진 0.5 m/s 20 s → 시작 위치로 되돌림 → 회전 0.5 rad/s 10 s).
   한 대, headless 불 끔. 지도와 씬 모두 장애물이 없는 직선 구간 A (16.1, 8.2) -x 방향, B (5.77, 7.32) +y 방향. 둘 다 폭 ±1.2 m.
 
@@ -382,6 +383,35 @@ TF (`view_frames`, fake · Isaac 모두): `map → robot1/odom → robot1/base_l
 - 경로 계획은 지도만 본다. 두 로봇이 같은 통로를 지나면 서로 막힌다 (위 표). 다른 로봇 odom 을 지도에 얹거나 통로 예약이 필요하다.
 - 지도에 없는 잔해가 많다: y = 4 복도 x ≈ -0.6, y = 10 복도 x ≈ -0.8 (`Coal_01`, `Chunk_191`), 로비 남쪽 입구 I빔 · 잔해. 순수 vx 명령으로 걸어도 옆으로 휘어 (30 s 에 0.8~2 m) 벽에 닿는다.
 - 정지 명령에서도 몸이 조금 밀린다 (60 s 에 0~0.46 m).
+
+### 팀 아키텍처 반영 (scout · support, sim time, 2D 라이다)
+
+| 항목 | 내용 |
+|---|---|
+| 이름 | `/scout/*`, `/support/*`, prim `/World/Go2_scout`, `/World/Go2_support`, TF `<ns>/odom → <ns>/base_link → <ns>/lidar_link` |
+| 시간 | 브리지가 `/clock` (50 Hz) 발행, odom · TF · scan stamp 와 cmd_vel 0.5 s 타임아웃 모두 시뮬레이션 시간. launch 는 모든 노드 `use_sim_time:=true` (기본, `use_fake_go2:=true` 면 자동 false) |
+| 라이다 | `/<ns>/scan` LaserScan 360°, 1°, 10 Hz, 0.1~12 m, PhysX 레이캐스트 (자기 몸 무시, 다른 로봇 감지). `--lidar-height` (바닥 기준, 기본 0.30), `--lidar-robots all` (기본, support 포함). 레이는 몸통 사각형 (±0.36, ±0.16 m) 밖에서 시작 |
+| 좌표 | odom 위치 = Isaac world. `localization:=static` (기본): map → 두 odom 항등 + map_server. `localization:=slam` 은 다음 단계 (지금은 오류로 알림). 출발 pose 는 `~/ares_logs/spawn_poses.yaml` |
+| 웹 | 로봇 목록은 `ui_web/src/config/robots.ts` 한 곳. 지도 오른쪽 아래 [scout / support] (키 1 · 2) → [목표 지정] (G) → 클릭 = `/<ns>/goal_pose` |
+| 추적 카메라 | `--follow-cams`: 로봇마다 몸 뒤 1.5 m · 위 0.8 m 카메라 (위치 · yaw 지수 평활) + 뷰포트 창. `--cam-res-first 960x540`, `--cam-res 640x360`. 메인 뷰포트는 두 로봇을 내려다보는 고정 시점 |
+| 시험용 | `--clear-debris all`: 무너진 잔해 · 넘어진 소품 · 콘크리트 덩어리를 모두 치운다 (경로 추종만 볼 때) |
+
+측정 (2026-12-11, RTX 5080 Laptop)
+
+| 확인 | 결과 |
+|---|---|
+| `ros2 topic hz` | `/clock` 50.0, `/scout/scan` 10.0, `/support/scan` 10.0, `/scout/odom` 50.0 Hz |
+| TF (`view_frames`) | map → scout/odom → scout/base_link → scout/lidar_link, support 도 같음 |
+| 라이다 비용 | 한 장 (360 레이) 1.8 ms, 로봇마다 다른 프레임에 쏴서 프레임당 평균 0.7 ms |
+| 다른 로봇 감지 | support 라이다가 scout 를 21 레이 (1.2 m), scout 가 support 를 20 레이. 자기 몸 · 바닥 (Floor/Ground) 에 맞은 레이 0 |
+| I빔 (IBeam_01, 가장 낮은 곳 0.464 m) | 0.30 m · 0.40 m: **못 본다** (0 레이). 비교용 0.50 m: 13~14 레이 (1.4~1.6 m). 지도에도 없어서 planner 가 그 밑으로 경로를 낸다 |
+| 두 대 RTF, 창 + 불 | 라이다 끔 0.97~1.00 (loop 19.6~20.5 ms), 라이다 켬 0.97~0.99 (20.2 ms), + 추적 창 960x540 · 640x360 0.64~0.70 (29~31 ms), 추적 창 둘 다 640x360 0.81~0.83 (24 ms) |
+| 경로 추종 (DCMotor, `--clear-debris all`) | (-4.8,4)→(8,3) 13.9 m · 코너 2: 19.5 s ARRIVED, 경로 이탈 rms 0.13 / 최대 0.33 m, 정지 후 오차 0.36 m. (-6,10)→(-4.8,4) 30 m · 코너 6 (225°): 40.4 s ARRIVED, rms 0.09 / 최대 0.21 m, 정지 후 0.40 m (`stuck_timeout:=200` 필요) |
+
+알려진 문제
+- 잔해가 있는 원래 씬에서는 (-4.8,4)→(8,3) 이 IBeam_01 밑 (1.0, 1.5) 에서, (-10,4) 부근 U턴이 Slab_Corr_Central2 · IBeam_08 (바닥 위 0.53 m) 밑에서, (4.1, 1.0) 이 콘크리트 덩어리 (0.29~0.35 m) 에서 막힌다. 지도에 잔해가 없고 0.30/0.40 m 라이다는 0.46 m 넘는 장애물을 못 본다.
+- 명령 0 으로 서 있어도 support 출발 위치 (-1.2, 0.3) 처럼 바닥이 고르지 않은 곳에서는 40 s 에 0.5~0.7 m 밀린다 (PD 도 같음, DCMotor 는 yaw 가 더 돈다).
+- 추적 창은 렌더 비용이 커서 창 + 불에서 RTF 1 을 못 맞춘다. 볼 때만 켠다.
 
 ## Git Guidelines
 

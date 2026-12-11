@@ -1,7 +1,11 @@
 """run_go2_multi_bridge.py 의 Isaac · ROS 없는 부분 (순수 파이썬, Python 3.11 / 3.12 모두).
 
 - parse_spawns: "--spawns x,y,yaw;x,y,yaw" → [(x, y, yaw), ...]
-- robot_prim / robot_ns / frame_name: 로봇 i (1부터) 의 prim 경로 · ROS namespace · TF frame 이름
+- parse_names / robot_prim / frame_name: 로봇 이름 (scout, support) · prim 경로 · TF frame 이름
+- 가상 2D 라이다: lidar_angles, LidarSchedule (로봇마다 다른 프레임에 나눠 쏘기), finish_range
+- sim_stamp: 시뮬레이션 시간 [s] → (sec, nanosec)
+- FollowCamSmoother: 추적 카메라 (몸 뒤 · 위) 를 위치 · yaw 지수 평활로 따라가기
+- spawn_poses_yaml: 출발 pose 기록 (~/ares_logs/spawn_poses.yaml)
 - is_own_body: 레이가 맞은 collision 경로가 "그 로봇 자신" 인지 (다른 로봇은 장애물)
 - PerfLog: 구간별 시간 (ms) 을 모아 주기마다 평균 · 최대를 한 줄로 (CSV + 화면)
 테스트: isaacpjt/scripts/tests/test_go2_multi_core.py (시스템 python3 -m pytest)
@@ -14,6 +18,7 @@ import time
 from go2_bridge_core import parse_spawn
 
 DEFAULT_SPAWNS = "-4.8,4.0,0.0;-2.0,4.0,0.0"
+DEFAULT_NAMES = "scout,support"      # 팀 아키텍처: 1번 = scout (정찰), 2번 = support (지원)
 PRIM_ROOT = "/World/Go2_"
 DEFAULT_ODOM_FRAME = "{ns}/odom"
 DEFAULT_BASE_FRAME = "{ns}/base_link"
@@ -36,24 +41,39 @@ def min_spawn_gap(spawns):
     return best
 
 
-def robot_prim(i):
-    return f"{PRIM_ROOT}{i}"
+def parse_names(text, n=None):
+    """"scout,support" → ['scout', 'support']. n 을 주면 앞의 n 개 (모자라면 ValueError).
+
+    ROS namespace · USD prim 이름으로 그대로 쓰므로 영문 소문자로 시작, 소문자 · 숫자 · '_' 만, 중복 금지.
+    """
+    names = [p.strip() for p in str(text).split(",") if p.strip()]
+    for nm in names:
+        if not (nm[0].isalpha() and nm[0].islower() and all(c.islower() or c.isdigit() or c == "_" for c in nm)):
+            raise ValueError(f"로봇 이름은 영문 소문자로 시작하고 소문자 · 숫자 · '_' 만: {nm!r}")
+    if len(set(names)) != len(names):
+        raise ValueError(f"로봇 이름이 겹칩니다: {text!r}")
+    if n is not None:
+        if len(names) < n:
+            raise ValueError(f"--names 에 로봇 {n} 대 분량이 없습니다 ({len(names)}개): {text!r}")
+        names = names[:n]
+    return names
 
 
-def robot_ns(i, prefix="robot"):
-    return f"{prefix}{i}"
+def robot_prim(name):
+    """'scout' → '/World/Go2_scout'."""
+    return f"{PRIM_ROOT}{name}"
 
 
 def frame_name(template, ns):
-    """'{ns}/odom' → 'robot1/odom'. 접두사 없이 쓰려면 template 'odom'."""
+    """'{ns}/odom' → 'scout/odom'. 접두사 없이 쓰려면 template 'odom'."""
     return str(template).format(ns=ns)
 
 
 def is_own_body(collision_path, own_prim):
     """collision 경로가 own_prim 자신 또는 그 아래인가.
 
-    "/World/Go2" 같은 접두사 비교는 /World/Go2_1 · /World/Go2_2 를 모두 무시하고,
-    단순 startswith("/World/Go2_1") 은 /World/Go2_10 까지 무시하므로 '/' 경계까지 비교한다.
+    "/World/Go2" 같은 접두사 비교는 /World/Go2_scout · /World/Go2_support 를 모두 무시하고,
+    단순 startswith("/World/Go2_s") 같은 비교도 다른 로봇을 무시하므로 '/' 경계까지 비교한다.
     """
     p = str(collision_path or "")
     return p == own_prim or p.startswith(own_prim + "/")
@@ -207,3 +227,108 @@ def dc_motor_effort(q_target, q, qd, stiffness, damping, saturation_effort, velo
     import numpy as np
     computed = stiffness * (np.asarray(q_target) - np.asarray(q)) + damping * (0.0 - np.asarray(qd))
     return dc_motor_clip(computed, qd, saturation_effort, velocity_limit, effort_limit)
+
+
+# ---------------------------------------------------------------------------------------------
+# 가상 2D 라이다 (SLAM · 코스트맵용, sensor_msgs/LaserScan)
+# ---------------------------------------------------------------------------------------------
+LIDAR_SAMPLES = 360           # 360°, 1° 간격
+LIDAR_RANGE_MIN = 0.1
+LIDAR_RANGE_MAX = 12.0
+LIDAR_RATE_HZ = 10.0
+LIDAR_DEFAULT_HEIGHT = 0.30   # 바닥 기준 [m]
+BASE_NOMINAL_HEIGHT = 0.32    # DCMotor 로 서 있을 때 몸통 (base_link) 높이 평균 (gait_check z_mean 0.27~0.35)
+
+
+def lidar_angles(n=LIDAR_SAMPLES):
+    """LaserScan 각도 [rad]: angle_min = -π, 증분 2π/n, n 개 (마지막 = π - 증분). (angles, min, max, inc)"""
+    inc = 2.0 * math.pi / n
+    angles = [-math.pi + i * inc for i in range(n)]
+    return angles, angles[0], angles[-1], inc
+
+
+def finish_range(dist, range_min=LIDAR_RANGE_MIN, range_max=LIDAR_RANGE_MAX):
+    """레이 결과 → LaserScan 값 (REP 117): 맞지 않음 = +inf, range_min 보다 가까움 = -inf."""
+    if dist is None or dist > range_max:
+        return math.inf
+    if dist < range_min:
+        return -math.inf
+    return float(dist)
+
+
+class LidarSchedule:
+    """정책 스텝 (50 Hz) 중 어느 스텝에 어느 로봇이 스캔할지. 10 Hz 면 5 스텝마다 한 번,
+    로봇마다 다른 스텝에 쏴서 한 프레임에 레이캐스트가 몰리지 않게 한다 (scout 0, support 2, ...)."""
+
+    def __init__(self, n_robots, step_hz=50.0, rate_hz=LIDAR_RATE_HZ):
+        self.period = max(1, int(round(step_hz / rate_hz)))
+        self.offsets = [(k * self.period) // max(1, n_robots) for k in range(n_robots)]
+
+    def due(self, step, k):
+        return step % self.period == self.offsets[k]
+
+
+def sim_stamp(t):
+    """시뮬레이션 시간 [s] → (sec, nanosec) (builtin_interfaces/Time)."""
+    t = max(0.0, float(t))
+    sec = int(math.floor(t))
+    nsec = int(round((t - sec) * 1e9))
+    if nsec >= 1_000_000_000:
+        sec, nsec = sec + 1, nsec - 1_000_000_000
+    return sec, nsec
+
+
+# ---------------------------------------------------------------------------------------------
+# 로봇별 3인칭 추적 카메라 (--follow-cams)
+# ---------------------------------------------------------------------------------------------
+def wrap_angle(a):
+    return math.atan2(math.sin(a), math.cos(a))
+
+
+class FollowCamSmoother:
+    """몸통에 붙이면 걸음 때문에 흔들리므로, 로봇 위치 (x, y) 와 yaw 만 지수 평활해서 따라간다.
+
+    alpha = 1 - exp(-dt / tau). 카메라: 평활한 위치에서 yaw 반대쪽 back m, 바닥 위 up m, 로봇 (look_z) 을 본다.
+    """
+
+    def __init__(self, x, y, yaw, back=1.5, up=0.8, look_z=0.3, tau=0.35):
+        self.x, self.y, self.yaw = float(x), float(y), float(yaw)
+        self.back, self.up, self.look_z, self.tau = float(back), float(up), float(look_z), float(tau)
+
+    def update(self, x, y, yaw, dt):
+        a = 1.0 - math.exp(-max(0.0, dt) / self.tau) if self.tau > 0 else 1.0
+        self.x += a * (float(x) - self.x)
+        self.y += a * (float(y) - self.y)
+        self.yaw = wrap_angle(self.yaw + a * wrap_angle(float(yaw) - self.yaw))
+        return self.pose()
+
+    def pose(self):
+        """(eye, target) 각 (x, y, z)."""
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        eye = (self.x - self.back * c, self.y - self.back * s, self.up)
+        return eye, (self.x, self.y, self.look_z)
+
+
+def parse_res(text):
+    """'640x360' → (640, 360)."""
+    w, _, h = str(text).lower().partition("x")
+    w, h = int(w), int(h)
+    if w < 16 or h < 16:
+        raise ValueError(f"해상도가 너무 작습니다: {text!r}")
+    return w, h
+
+
+def spawn_poses_yaml(robots, stamp_text=""):
+    """robots: [{'name', 'x', 'y', 'yaw', 'prim', 'odom_frame', 'base_frame', 'lidar_frame'}] → YAML 문자열.
+    좌표는 Isaac world (= map = <ns>/odom, localization:=static 의 항등 TF)."""
+    lines = ["# run_go2_multi_bridge.py 가 실행할 때마다 쓴다. 좌표 = Isaac world = map (localization:=static)",
+             f"# {stamp_text}".rstrip(), "frame_id: map", "robots:"]
+    for r in robots:
+        lines.append(f"  {r['name']}:")
+        for k in ("x", "y", "yaw"):
+            lines.append(f"    {k}: {float(r[k]):.4f}")
+        lines.append(f"    yaw_deg: {math.degrees(float(r['yaw'])):.2f}")
+        for k in ("prim", "odom_frame", "base_frame", "lidar_frame"):
+            if k in r:
+                lines.append(f"    {k}: {r[k]}")
+    return "\n".join(lines) + "\n"

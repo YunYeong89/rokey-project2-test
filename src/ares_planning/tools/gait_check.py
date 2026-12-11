@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Go2 걸음 품질 측정: 정해진 명령 순서를 보내고 속도 추종 오차 · 넘어짐 · 몸 높이를 잰다 (시스템 ROS 2 Jazzy).
 
-  python3 src/ares_planning/tools/gait_check.py --robot robot1 --label urdf_pd --json out.json
+  python3 src/ares_planning/tools/gait_check.py --robot scout --label urdf_pd --json out.json
 
 명령 순서 (cmd_vel 20 Hz, 단계 사이 정지):
   정지 3 s → 직진 vx 0.5 m/s 20 s → 정지 2 s → [reset_pose: 시작 위치로] 정지 3 s → 제자리 회전 wz 0.5 rad/s 10 s → 정지 1 s
@@ -84,7 +84,7 @@ def summarize(name, cmd, samples, skip):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--robot", default="robot1")
+    ap.add_argument("--robot", default="scout")
     ap.add_argument("--straight-v", type=float, default=0.5)
     ap.add_argument("--straight-s", type=float, default=20.0)
     ap.add_argument("--turn-w", type=float, default=0.5)

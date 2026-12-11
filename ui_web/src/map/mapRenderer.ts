@@ -1,4 +1,5 @@
-import type { AresStore, RobotId, RobotState } from '../ros/store'
+import { robotDef, ROBOT_IDS, type RobotId } from '../config/robots'
+import type { AresStore, RobotState } from '../ros/store'
 import type { Victim } from '../ros/victimTracker'
 import { COLORS, ROBOT_COLORS } from '../theme'
 import {
@@ -38,17 +39,17 @@ export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): vo
     drawGrid(ctx, info, view)
   }
 
-  for (const id of [1, 2] as RobotId[]) {
+  for (const id of ROBOT_IDS) {
     const t = store.robots[id].trail
     if (t.length >= 2) drawTrail(ctx, t.map((p) => w2c(p.x, p.y)), ROBOT_COLORS[id])
   }
-  for (const id of [1, 2] as RobotId[]) {
+  for (const id of ROBOT_IDS) {
     const r = store.robots[id]
     if (r.plan.length >= 2) drawPlan(ctx, r.plan.map((p) => w2c(p.x, p.y)), ROBOT_COLORS[id])
   }
   const pulse = (input.timeMs % 2000) / 2000
   for (const v of store.victims) drawVictim(ctx, w2c(v.x, v.y), v, pulse)
-  for (const id of [1, 2] as RobotId[]) {
+  for (const id of ROBOT_IDS) {
     const g = store.goals[id]
     if (g) drawGoal(ctx, g, info, view, false, store.planStatuses[id] === 'NO_PATH' ? COLORS.err : ROBOT_COLORS[id])
   }
@@ -56,9 +57,9 @@ export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): vo
     // 끄는 동안: 벽·미지·지도 밖이면 빨간색 (놓아도 발행하지 않음)
     const g = input.draftGoal
     const bad = !map || cellProblemAt(g.x, g.y, map.info, map.data) != null
-    drawGoal(ctx, g, info, view, true, bad ? COLORS.err : ROBOT_COLORS[input.draftRobot ?? 1])
+    drawGoal(ctx, g, info, view, true, bad ? COLORS.err : ROBOT_COLORS[input.draftRobot ?? ROBOT_IDS[0]])
   }
-  for (const id of [1, 2] as RobotId[]) {
+  for (const id of ROBOT_IDS) {
     const r = store.robots[id]
     if (r.hasPose) drawRobot(ctx, id, r, info, view)
   }
@@ -210,12 +211,12 @@ function drawRobot(ctx: CanvasRenderingContext2D, id: RobotId, r: RobotState, in
   ctx.lineWidth = 1.5
   ctx.stroke()
 
-  // 이름표: 1호기는 위, 2호기는 아래 (붙어 있어도 안 겹치게)
-  const text = `${id}호기`
+  // 이름표: 첫 로봇은 위, 나머지는 아래 (붙어 있어도 안 겹치게)
+  const text = robotDef(id).label
   ctx.font = `600 11px ${FONT}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  const ty = id === 1 ? c.y - 24 : c.y + 24
+  const ty = id === ROBOT_IDS[0] ? c.y - 24 : c.y + 24
   const tw = ctx.measureText(text).width + 12
   ctx.beginPath()
   ctx.roundRect(c.x - tw / 2, ty - 9, tw, 18, 5)

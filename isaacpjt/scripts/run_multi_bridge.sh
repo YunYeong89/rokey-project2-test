@@ -2,7 +2,7 @@
 # Isaac Sim 5.1 + 내부 ROS 2 Jazzy 로 Go2 N 대 브리지 (run_go2_multi_bridge.py) 실행.
 #
 #   isaacpjt/scripts/run_multi_bridge.sh --no-fire --headless                  # 2 대, ROS_DOMAIN_ID 102
-#   isaacpjt/scripts/run_multi_bridge.sh --robots 2 --spawns "-3.0,10.0,0.0;-6.0,10.0,3.1416"
+#   isaacpjt/scripts/run_multi_bridge.sh --spawns "-6.0,10.0,3.1416;-4.8,4.0,3.1416"   # scout;support
 #   ARES_ROS_DOMAIN_ID=77 isaacpjt/scripts/run_multi_bridge.sh ...             # 다른 도메인
 #
 # 환경 변수 정리 (ROS 흔적 지우기, ROS_DISTRO · RMW · LD_LIBRARY_PATH) 는 run_bridge.sh 를 그대로 쓴다.

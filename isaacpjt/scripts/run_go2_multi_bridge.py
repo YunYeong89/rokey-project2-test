@@ -1,25 +1,37 @@
-"""Isaac Sim Go2 N 대 <-> ROS 2 bridge (기본 2 대): 로봇마다 cmd_vel → RL 정책 → odom / TF.
+"""Isaac Sim Go2 N 대 <-> ROS 2 bridge (기본 2 대 scout · support): cmd_vel → RL 정책 → odom / TF / scan.
 
 run_go2_ros_bridge.py (한 대, 수정하지 않음) 를 바탕으로 만든 새 스크립트. 바뀐 점
-  - 로봇 prim /World/Go2_1 ... /World/Go2_N, spawn 은 --spawns "x,y,yaw;x,y,yaw"
+  - 로봇 이름 --names "scout,support" (팀 아키텍처). prim /World/Go2_<이름>, ROS namespace /<이름>
+  - spawn 은 --spawns "x,y,yaw;x,y,yaw" (이름 순서), 출발 pose 를 ~/ares_logs/spawn_poses.yaml 에 기록
   - 정책은 한 번 로드, N 대 관측을 (N, 235) 로 묶어 한 번에 추론. last_action · 관절 순서 매핑은 로봇별
-  - 높이 스캔 (187 레이) 은 로봇별. 레이가 자기 몸만 무시하고 다른 로봇은 장애물로 본다
-    (go2_multi_core.is_own_body: '/World/Go2_1' 자신과 그 아래만. "/World/Go2" 접두사 비교는 쓰지 않음)
+  - 높이 스캔 (187 레이) 과 라이다는 로봇별. 레이가 자기 몸만 무시하고 다른 로봇은 장애물로 본다
+    (go2_multi_core.is_own_body: '/World/Go2_scout' 자신과 그 아래만. "/World/Go2" 접두사 비교는 쓰지 않음)
   - 넘어짐 감지 · reset 은 로봇별 (그 로봇만 자기 spawn 으로, 나머지는 계속 걷는다)
+  - 시간은 모두 시뮬레이션 시간 (use_sim_time): /clock 발행, odom · TF · scan stamp, cmd_vel 0.5 s 타임아웃
   - 성능 로그: --perf-period 초마다 RTF 와 구간별 시간 (ms) 을 출력하고 CSV 로 저장
+  - --follow-cams: 로봇마다 3인칭 추적 카메라 + 뷰포트 창
 
-ROS 2 (Isaac 내부 Jazzy rclpy, 노드 하나 /go2_multi_bridge)
-  구독 /robotN/cmd_vel (geometry_msgs/Twist)  로봇별 ±1.0 clamp, 0.5 s 없으면 0
-       /robotN/reset_pose (std_msgs/Empty)    그 로봇만 시작 위치 · 기본 자세로 되돌린다 (시험용)
-  발행 /robotN/odom (nav_msgs/Odometry, 정책 스텝 50 Hz)  frame robotN/odom → robotN/base_link
-       /tf  robotN/odom → robotN/base_link  (map → robotN/odom 은 launch 의 static TF, 항등)
-       pose = Isaac world 좌표 그대로 (world = map = robotN/odom), twist = 몸체 좌표계 속도
-  frame 이름은 --odom-frame / --base-frame 템플릿 ({ns} 가 robotN 으로 바뀜). 접두사 없이: --odom-frame odom
+ROS 2 (Isaac 내부 Jazzy rclpy, 노드 하나 /go2_multi_bridge). <ns> = scout, support
+  발행 /clock (rosgraph_msgs/Clock)  시뮬레이션 시간, 정책 스텝 50 Hz
+       /<ns>/odom (nav_msgs/Odometry, 50 Hz)  frame <ns>/odom → <ns>/base_link
+       /<ns>/scan (sensor_msgs/LaserScan, 10 Hz)  frame <ns>/lidar_link, 360°, 1°, 0.1~12 m, PhysX 레이캐스트
+       /tf  <ns>/odom → <ns>/base_link,  /tf_static  <ns>/base_link → <ns>/lidar_link
+       pose = Isaac world 좌표 그대로 (world = map = <ns>/odom: launch 의 localization:=static 항등 TF),
+       twist = 몸체 좌표계 속도
+  구독 /<ns>/cmd_vel (geometry_msgs/Twist)  로봇별 ±1.0 clamp, 시뮬레이션 시간 0.5 s 없으면 0
+       /<ns>/reset_pose (std_msgs/Empty)    그 로봇만 시작 위치 · 기본 자세로 되돌린다 (시험용)
+  frame 이름은 --odom-frame / --base-frame / --lidar-frame 템플릿 ({ns} 가 이름으로 바뀜)
+
+가상 2D 라이다
+  높이 --lidar-height (바닥 --floor-z 기준, 기본 0.30 m) 에서 수평으로 360 레이 (몸 기울기는 무시, 항상 수평).
+  레이는 몸통 사각형 (±0.36, ±0.16 m) 바깥에서 시작해 자기 몸 안에서 출발하지 않게 하고, 그래도 자기 몸
+  (흔들린 다리) 에 맞으면 그 너머로 다시 쏜다. 다른 로봇은 장애물. 로봇마다 다른 프레임에 쏴서 부하를 나눈다.
+  base_link → lidar_link 정적 TF 높이 = lidar_height - 0.32 (서 있을 때 몸통 높이 평균).
 
 실행 (환경 변수는 run_multi_bridge.sh 가 설정, ROS_DOMAIN_ID 기본 102):
   isaacpjt/scripts/run_multi_bridge.sh --no-fire --headless
-  isaacpjt/scripts/run_multi_bridge.sh --robots 2 --spawns "-3.0,10.0,0.0;-6.0,10.0,3.1416"
-  isaacpjt/scripts/run_multi_bridge.sh --robots 1        # 같은 계측으로 한 대 기준선
+  isaacpjt/scripts/run_multi_bridge.sh --spawns "-6.0,10.0,3.1416;-4.8,4.0,3.1416" --follow-cams
+  isaacpjt/scripts/run_multi_bridge.sh --robots 1        # 같은 계측으로 scout 한 대 기준선
 
 성능 CSV (~/ares_logs/multi_perf_<시각>.csv), 열 = <구간>_mean_ms / _max_ms / _n
   step     world.step 한 번 (= 시뮬레이션 0.02 s: 물리 4 스텝 + 렌더 + Kit)
@@ -27,12 +39,14 @@ ROS 2 (Isaac 내부 Jazzy rclpy, 노드 하나 /go2_multi_bridge)
   cb       우리 물리 콜백 전체 (아래 state ~ pub 의 합 + 기타)
   other    step - physx - cb  (렌더 · Kit 업데이트 · 확장)
   state    N 대 자세 · 속도 · 관절 읽기
-  scan_i   로봇 i 높이 스캔 (187 레이),  scan  N 대 합
+  scan_<ns> 로봇별 높이 스캔 (187 레이),  scan  N 대 합
+  lidar_<ns> 로봇별 라이다 한 장 (360 레이, 10 Hz 라 _n 이 다른 구간의 1/5),  lidar  그 정책 스텝의 라이다 합
   policy   (N, 235) 한 번 추론
   apply    N 대 관절 목표 쓰기
   act      (--actuator dcmotor) 물리 스텝마다 N 대 토크 계산 · 쓰기
-  pub      odom · TF 발행 + trace 기록
+  pub      /clock · odom · TF · scan 발행 + trace 기록
   spin     rclpy spin_once x --spin-per-frame (cmd_vel 수신)
+  cams     (--follow-cams) 추적 카메라 pose 갱신
   loop     루프 한 바퀴 (실시간 맞추기 sleep 제외)
 """
 
@@ -48,30 +62,54 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 from go2_bridge_core import CMD_LIMIT, CMD_TIMEOUT_S, CmdVelHolder, TraceWriter  # noqa: E402
 from go2_multi_core import (  # noqa: E402
-    DEFAULT_BASE_FRAME, DEFAULT_ODOM_FRAME, DEFAULT_SPAWNS, PerfLog, default_perf_path, default_trace_dir,
-    format_perf, frame_name, is_own_body, min_spawn_gap, parse_spawns, robot_ns, robot_prim,
+    BASE_NOMINAL_HEIGHT, DEFAULT_BASE_FRAME, DEFAULT_NAMES, DEFAULT_ODOM_FRAME, DEFAULT_SPAWNS,
+    LIDAR_DEFAULT_HEIGHT, LIDAR_RANGE_MAX, LIDAR_RANGE_MIN, LIDAR_RATE_HZ, FollowCamSmoother, LidarSchedule,
+    PerfLog, default_perf_path, default_trace_dir, finish_range, format_perf, frame_name, is_own_body,
+    lidar_angles, min_spawn_gap, parse_names, parse_res, parse_spawns, robot_prim, sim_stamp, spawn_poses_yaml,
     ORIGINAL_EFFORT, TRAIN_DAMPING, TRAIN_EFFORT_LIMIT, TRAIN_SATURATION_EFFORT, TRAIN_STIFFNESS, TRAIN_VELOCITY_LIMIT,
     dc_motor_effort, per_joint)
 
 
 def parse_args():
     ap = argparse.ArgumentParser(description="Isaac Sim Go2 x N ROS 2 bridge (cmd_vel -> RL policy -> odom/TF)")
-    ap.add_argument("--robots", type=int, default=2, help="로봇 대수 (기본 2)")
+    ap.add_argument("--names", default=DEFAULT_NAMES,
+                    help=f'로봇 이름 = ROS namespace, 쉼표로 (기본 "{DEFAULT_NAMES}"). prim /World/Go2_<이름>')
+    ap.add_argument("--robots", type=int, default=0, help="로봇 대수 (0 = --names 개수, 기본). 1 이면 첫 이름만")
     ap.add_argument("--spawns", default=DEFAULT_SPAWNS,
-                    help=f'시작 위치 "x,y,yaw;x,y,yaw" [m, m, rad] (기본 "{DEFAULT_SPAWNS}")')
+                    help=f'시작 위치 "x,y,yaw;x,y,yaw" [m, m, rad], --names 순서 (기본 "{DEFAULT_SPAWNS}")')
     ap.add_argument("--mode", choices=("ros", "patrol"), default="ros",
-                    help="ros: /robotN/cmd_vel 로 걷기 (기본). patrol: 원래 WAYPOINTS 순찰 (로봇별)")
+                    help="ros: /<ns>/cmd_vel 로 걷기 (기본). patrol: 원래 WAYPOINTS 순찰 (로봇별)")
     ap.add_argument("--no-fire", action="store_true", help="NVIDIA Flow (불 · 연기) 를 끄고 가볍게 실행")
     ap.add_argument("--headless", action="store_true", help="화면 없이 실행")
-    ap.add_argument("--ns-prefix", default="robot", help="namespace 접두사 (기본 robot → robot1, robot2)")
     ap.add_argument("--odom-frame", default=DEFAULT_ODOM_FRAME, help="odom frame 템플릿 (기본 '{ns}/odom')")
     ap.add_argument("--base-frame", default=DEFAULT_BASE_FRAME, help="base frame 템플릿 (기본 '{ns}/base_link')")
-    ap.add_argument("--cmd-timeout", type=float, default=CMD_TIMEOUT_S, help="cmd_vel 이 이 시간 [s] 넘게 없으면 정지")
+    ap.add_argument("--lidar-frame", default="{ns}/lidar_link", help="라이다 frame 템플릿 (기본 '{ns}/lidar_link')")
+    ap.add_argument("--cmd-timeout", type=float, default=CMD_TIMEOUT_S,
+                    help="cmd_vel 이 시뮬레이션 시간으로 이 시간 [s] 넘게 없으면 정지 (기본 0.5)")
+    ap.add_argument("--lidar-height", type=float, default=LIDAR_DEFAULT_HEIGHT,
+                    help=f"가상 2D 라이다 높이 [m], 바닥 기준 (기본 {LIDAR_DEFAULT_HEIGHT})")
+    ap.add_argument("--floor-z", type=float, default=0.0, help="바닥 높이 (Isaac world z, 병원 씬 0.0)")
+    ap.add_argument("--lidar-rate", type=float, default=LIDAR_RATE_HZ, help="라이다 주기 [Hz] (기본 10)")
+    ap.add_argument("--lidar-robots", default="all",
+                    help='라이다를 켤 로봇 이름 쉼표 목록, "all" (기본, support 포함) 또는 "none"')
+    ap.add_argument("--lidar-dump", default="",
+                    help="시험용: 라이다 한 장을 JSON 으로 (거리 + 맞은 prim) 이 디렉터리에 --lidar-dump-period 마다 저장")
+    ap.add_argument("--lidar-dump-period", type=float, default=5.0, help="--lidar-dump 주기 [시뮬레이션 s]")
+    ap.add_argument("--clear-debris", choices=("spawn", "all"), default="spawn",
+                    help="spawn (기본): spawn 주변 1.55 m 잔해만 치운다. all: 무너진 잔해 · 넘어진 소품 · 콘크리트 덩어리를 모두 치운다"
+                         " (경로 추종만 시험할 때. 지도에 없는 I빔 · 슬래브에 막히지 않게)")
+    ap.add_argument("--spawn-poses-out", default="~/ares_logs/spawn_poses.yaml",
+                    help='출발 pose 기록 파일 (기본 ~/ares_logs/spawn_poses.yaml, "" 이면 쓰지 않음)')
     ap.add_argument("--reset-hold", type=float, default=1.0, help="넘어져서 reset 된 뒤 cmd 를 0 으로 두는 시간 [s]")
     ap.add_argument("--no-realtime", action="store_true",
                     help="실시간 맞추기를 끈다 (최대 속도로 돌려 여유를 잰다. RTF 가 1 을 넘을 수 있음)")
-    ap.add_argument("--no-follow-cam", action="store_true", help="카메라가 로봇을 따라가지 않게")
-    ap.add_argument("--cam-robot", type=int, default=1, help="카메라가 따라갈 로봇 번호 (기본 1)")
+    ap.add_argument("--no-follow-cam", action="store_true", help="메인 카메라가 로봇을 따라가지 않게")
+    ap.add_argument("--cam-robot", default="1", help="메인 카메라가 따라갈 로봇 (번호 1.. 또는 이름, 기본 1 = scout)")
+    ap.add_argument("--follow-cams", action="store_true",
+                    help="로봇마다 3인칭 추적 카메라 (몸 뒤 1.5 m, 위 0.8 m) + 뷰포트 창. 메인 뷰포트는 그대로")
+    ap.add_argument("--cam-res", default="640x360",
+                    help="두 번째부터의 추적 창 해상도 (기본 640x360). 첫 창은 --cam-res-first")
+    ap.add_argument("--cam-res-first", default="960x540", help="첫 추적 창 (scout) 해상도 (기본 960x540)")
     ap.add_argument("--trace", default="", help="로봇별 지나간 길 CSV 디렉터리 (기본 ~/ares_logs/multi_trace_<시각>/)")
     ap.add_argument("--perf-period", type=float, default=10.0, help="성능 로그 주기 [s] (벽시계)")
     ap.add_argument("--perf-csv", default="", help="성능 CSV 경로 (기본 ~/ares_logs/multi_perf_<시각>.csv)")
@@ -108,9 +146,21 @@ def _join_negative_values(argv, opts=("--spawns",)):
 
 sys.argv[1:] = _join_negative_values(sys.argv[1:])
 ARGS = parse_args()
-if ARGS.robots < 1:
-    raise SystemExit("--robots 는 1 이상")
-SPAWNS = parse_spawns(ARGS.spawns, ARGS.robots)
+try:
+    NAMES = parse_names(ARGS.names, ARGS.robots or None)
+    if not NAMES:
+        raise ValueError("--names 가 비었습니다")
+    ARGS.robots = len(NAMES)
+    SPAWNS = parse_spawns(ARGS.spawns, ARGS.robots)
+    CAM_RES = [parse_res(ARGS.cam_res_first)] + [parse_res(ARGS.cam_res)] * (ARGS.robots - 1)
+except ValueError as e:
+    raise SystemExit(f"[Multi] 인자 오류: {e}")
+if ARGS.lidar_robots.strip().lower() == "all":
+    LIDAR_NAMES = list(NAMES)
+elif ARGS.lidar_robots.strip().lower() in ("", "none"):
+    LIDAR_NAMES = []
+else:
+    LIDAR_NAMES = [n for n in parse_names(ARGS.lidar_robots) if n in NAMES]
 sys.argv = sys.argv[:1]          # Kit 이 우리 인자를 해석하지 않게
 
 from isaacsim import SimulationApp  # noqa: E402
@@ -129,7 +179,7 @@ from isaacsim.core.utils.rotations import quat_to_rot_matrix  # noqa: E402
 from isaacsim.core.utils.stage import add_reference_to_stage  # noqa: E402
 from isaacsim.core.utils.types import ArticulationAction  # noqa: E402
 from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
-from pxr import UsdGeom, UsdLux, UsdPhysics  # noqa: E402
+from pxr import Gf, UsdGeom, UsdLux, UsdPhysics  # noqa: E402
 
 enable_extension("isaacsim.ros2.bridge")
 simulation_app.update()
@@ -137,9 +187,11 @@ simulation_app.update()
 import rclpy  # noqa: E402
 from geometry_msgs.msg import TransformStamped, Twist  # noqa: E402
 from nav_msgs.msg import Odometry  # noqa: E402
+from rosgraph_msgs.msg import Clock  # noqa: E402
+from sensor_msgs.msg import LaserScan  # noqa: E402
 from std_msgs.msg import Empty  # noqa: E402
 from rclpy.executors import SingleThreadedExecutor  # noqa: E402
-from tf2_ros import TransformBroadcaster  # noqa: E402
+from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster  # noqa: E402
 
 ISAACPJT_DIR = Path(__file__).resolve().parent.parent
 HOSPITAL_USD = str(ISAACPJT_DIR / "scenes" / "hospital_fire_disaster.usd")
@@ -164,6 +216,12 @@ WAYPOINTS = [np.array(p, dtype=np.float32) for p in
              ([1.2, 2.8], [-2.8, 4.6], [-8.5, 5.0], [-15.0, 5.0], [-22.0, 5.1], [-15.0, 5.0], [-5.0, 4.8], [2.5, 2.2])]
 GX = np.linspace(-0.8, 0.8, 17, dtype=np.float32)
 GY = np.linspace(-0.5, 0.5, 11, dtype=np.float32)
+
+LIDAR_ANG, LIDAR_AMIN, LIDAR_AMAX, LIDAR_INC = lidar_angles()
+# 라이다 레이 시작 거리: 몸통 사각형 (Go2 길이 0.70, 폭 0.31 → 반 0.36 x 0.16) 을 나가는 지점
+BODY_HALF_X, BODY_HALF_Y = 0.36, 0.16
+LIDAR_START = [min(BODY_HALF_X / max(abs(math.cos(a)), 1e-6), BODY_HALF_Y / max(abs(math.sin(a)), 1e-6))
+               for a in LIDAR_ANG]
 
 
 def apply_rtx_disaster_settings():
@@ -214,6 +272,34 @@ def raycast_height_scan(scene_query, pos, yaw, own_prim):
     return scan
 
 
+def lidar_scan(scene_query, pos, yaw, own_prim, z, want_paths=False):
+    """수평 360 레이 (몸체 yaw 기준 -π ~ π). → (ranges list, 맞은 collision 경로 list 또는 None)."""
+    ox, oy = float(pos[0]), float(pos[1])
+    ranges = [math.inf] * len(LIDAR_ANG)
+    paths = [""] * len(LIDAR_ANG) if want_paths else None
+    for i, a in enumerate(LIDAR_ANG):
+        ang = yaw + a
+        dx, dy = math.cos(ang), math.sin(ang)
+        travelled = LIDAR_START[i]
+        for _ in range(4):
+            remain = LIDAR_RANGE_MAX + 0.01 - travelled
+            if remain <= 0.0:
+                break
+            hit = scene_query.raycast_closest((ox + dx * travelled, oy + dy * travelled, z), (dx, dy, 0.0), remain)
+            if not hit["hit"]:
+                break
+            d = travelled + float(hit["distance"])
+            path = hit.get("collision", "")
+            if is_own_body(path, own_prim):      # 흔들린 자기 다리: 그 너머로 다시
+                travelled = d + 0.02
+                continue
+            ranges[i] = finish_range(d)
+            if paths is not None:
+                paths[i] = path
+            break
+    return ranges, paths
+
+
 def compute_obstacle_avoid_command(scene_query, pos, yaw, goal_xy, height_scan, proj_gravity, prev_vx, own_prim):
     """원본 순찰 명령 (웨이포인트 + 앞쪽 5 레이 회피). 다른 로봇도 장애물."""
     to_goal = goal_xy - pos[:2]
@@ -249,12 +335,15 @@ def compute_obstacle_avoid_command(scene_query, pos, yaw, goal_xy, height_scan, 
 class Go2Unit:
     """로봇 한 대의 상태 (Isaac 핸들 · 관절 매핑 · 마지막 행동 · 명령 · 넘어짐 · trace)."""
 
-    def __init__(self, idx, spawn, mode, cmd_timeout):
+    def __init__(self, idx, name, spawn, mode, cmd_timeout):
         self.idx = idx
-        self.prim = robot_prim(idx)
-        self.ns = robot_ns(idx, ARGS.ns_prefix)
+        self.ns = name
+        self.prim = robot_prim(name)
         self.odom_frame = frame_name(ARGS.odom_frame, self.ns)
         self.base_frame = frame_name(ARGS.base_frame, self.ns)
+        self.lidar_frame = frame_name(ARGS.lidar_frame, self.ns)
+        self.lidar = name in LIDAR_NAMES
+        self.next_dump = 0.0
         x, y, yaw = spawn
         self.spawn_pos = np.array([x, y, SPAWN_Z], dtype=np.float32)
         self.spawn_yaw = float(yaw)
@@ -321,20 +410,35 @@ class Go2Unit:
 class MultiRosIO:
     """노드 하나에 로봇별 cmd_vel 구독 · odom 발행, TF 는 한 broadcaster 로 묶어 보낸다."""
 
-    def __init__(self, units, mode):
+    def __init__(self, units, mode, clock_fn):
         rclpy.init()
         self.node = rclpy.create_node("go2_multi_bridge")
         self.executor = SingleThreadedExecutor()
         self.executor.add_node(self.node)
+        self.clock_fn = clock_fn                 # 시뮬레이션 시간 [s] (cmd_vel 수신 시각 · 타임아웃 기준)
         self.tf = TransformBroadcaster(self.node)
-        self.odom_pubs = {}
+        self.tf_static = StaticTransformBroadcaster(self.node)
+        self.clock_pub = self.node.create_publisher(Clock, "/clock", 10)
+        self.odom_pubs, self.scan_pubs = {}, {}
+        statics = []
         for u in units:
             self.odom_pubs[u.idx] = self.node.create_publisher(Odometry, f"/{u.ns}/odom", 10)
+            if u.lidar:
+                self.scan_pubs[u.idx] = self.node.create_publisher(LaserScan, f"/{u.ns}/scan", 10)
+                st = TransformStamped()
+                st.header.frame_id = u.base_frame
+                st.child_frame_id = u.lidar_frame
+                st.transform.translation.z = float(ARGS.lidar_height - BASE_NOMINAL_HEIGHT)
+                st.transform.rotation.w = 1.0
+                statics.append(st)
             if mode == "ros":
                 self.node.create_subscription(Twist, f"/{u.ns}/cmd_vel", self._make_cb(u.holder), 10)
             self.node.create_subscription(Empty, f"/{u.ns}/reset_pose", self._make_reset_cb(u), 10)
-            print(f"[ROS] {u.prim}: sub /{u.ns}/cmd_vel  pub /{u.ns}/odom  TF {u.odom_frame} → {u.base_frame}",
-                  flush=True)
+            print(f"[ROS] {u.prim}: sub /{u.ns}/cmd_vel  pub /{u.ns}/odom"
+                  + (f" /{u.ns}/scan ({u.lidar_frame}, 바닥 위 {ARGS.lidar_height:.2f} m)" if u.lidar else " (라이다 끔)")
+                  + f"  TF {u.odom_frame} → {u.base_frame}", flush=True)
+        if statics:
+            self.tf_static.sendTransform(statics)
         print(f"[ROS] node /go2_multi_bridge mode={mode} ROS_DOMAIN_ID={os.environ.get('ROS_DOMAIN_ID', '0')} "
               f"rclpy={rclpy.__file__}", flush=True)
 
@@ -344,19 +448,39 @@ class MultiRosIO:
             unit.reset_requested = True      # 물리 콜백에서 처리 (다음 정책 스텝)
         return cb
 
-    @staticmethod
-    def _make_cb(holder):
+    def _make_cb(self, holder):
         def cb(msg):
-            holder.on_cmd(time.monotonic(), msg.linear.x, msg.linear.y, msg.angular.z)
+            holder.on_cmd(self.clock_fn(), msg.linear.x, msg.linear.y, msg.angular.z)
         return cb
 
     def spin(self, max_callbacks):
         for _ in range(max_callbacks):
             self.executor.spin_once(timeout_sec=0)
 
-    def publish(self, items):
-        """items: [(unit, pos, quat_wxyz, lin_vel_b, ang_vel_b)]"""
-        stamp = self.node.get_clock().now().to_msg()
+    @staticmethod
+    def _stamp(msg_stamp, t):
+        msg_stamp.sec, msg_stamp.nanosec = sim_stamp(t)
+
+    def publish_clock(self, t):
+        c = Clock()
+        self._stamp(c.clock, t)
+        self.clock_pub.publish(c)
+
+    def publish_scan(self, u, t, ranges):
+        m = LaserScan()
+        self._stamp(m.header.stamp, t)
+        m.header.frame_id = u.lidar_frame
+        m.angle_min, m.angle_max, m.angle_increment = LIDAR_AMIN, LIDAR_AMAX, LIDAR_INC
+        m.time_increment = 0.0
+        m.scan_time = 1.0 / ARGS.lidar_rate
+        m.range_min, m.range_max = LIDAR_RANGE_MIN, LIDAR_RANGE_MAX
+        m.ranges = [float(r) for r in ranges]
+        self.scan_pubs[u.idx].publish(m)
+
+    def publish(self, items, t):
+        """items: [(unit, pos, quat_wxyz, lin_vel_b, ang_vel_b)], t = 시뮬레이션 시간 [s]"""
+        stamp = Clock().clock
+        self._stamp(stamp, t)
         tfs = []
         for u, pos, quat, lin_b, ang_b in items:
             w, x, y, z = (float(v) for v in quat)
@@ -392,7 +516,8 @@ class MultiRosIO:
 
 
 def clear_spawn_debris(stage, spawn_xy, cam_xy):
-    """원본처럼 밝은 조명은 줄이고, 모든 spawn (1.55 m) 과 처음 카메라 (1.35 m) 주변 잔해를 치운다."""
+    """원본처럼 밝은 조명은 줄이고, 모든 spawn (1.55 m) 과 처음 카메라 (1.35 m) 주변 잔해를 치운다.
+    --clear-debris all 이면 Collapse · OverturnedProps · Chunks 를 모두 치운다 (Rubble 바닥 · 불은 남긴다)."""
     removed = []
     xf_cache = UsdGeom.XformCache()
     to_remove = []
@@ -405,13 +530,14 @@ def clear_spawn_debris(stage, spawn_xy, cam_xy):
                     val = inten.Get()
                     if isinstance(val, (int, float)) and val > 25.0:
                         inten.Set(float(val) * 0.06)
-        elif pstr.startswith("/World/Disaster/OverturnedProps/") or pstr.startswith("/World/Disaster/Collapse/"):
-            if prim.GetParent().GetName() in ("OverturnedProps", "Collapse"):
+        elif (pstr.startswith("/World/Disaster/OverturnedProps/") or pstr.startswith("/World/Disaster/Collapse/")
+              or (ARGS.clear_debris == "all" and pstr.startswith("/World/Disaster/Chunks/"))):
+            if prim.GetParent().GetName() in ("OverturnedProps", "Collapse", "Chunks"):
                 t = xf_cache.GetLocalToWorldTransform(prim).ExtractTranslation()
                 tx, ty = float(t[0]), float(t[1])
                 near_spawn = any(math.hypot(tx - sx, ty - sy) < 1.55 for sx, sy in spawn_xy)
                 near_cam = cam_xy is not None and math.hypot(tx - cam_xy[0], ty - cam_xy[1]) < 1.35
-                if near_spawn or near_cam:
+                if near_spawn or near_cam or ARGS.clear_debris == "all":
                     to_remove.append(prim.GetPath())
     for rp in to_remove:
         stage.RemovePrim(rp)
@@ -425,12 +551,78 @@ def cam_pose(pos, yaw):
     return eye, tgt
 
 
+def dump_scan(u, t, pos, yaw, z, ranges, paths):
+    """시험용 라이다 한 장: 거리 + 맞은 collision prim (PNG 그리기 · I빔 · 바닥 확인)."""
+    import json
+    out = {"ns": u.ns, "sim_time": round(t, 3), "pose": [float(pos[0]), float(pos[1]), float(yaw)],
+           "base_z": float(pos[2]), "lidar_z": z, "lidar_height": ARGS.lidar_height,
+           "angle_min": LIDAR_AMIN, "angle_increment": LIDAR_INC, "range_min": LIDAR_RANGE_MIN,
+           "range_max": LIDAR_RANGE_MAX,
+           "ranges": [r if math.isfinite(r) else (None if r > 0 else -1.0) for r in ranges], "hits": paths}
+    path = os.path.join(ARGS.lidar_dump, f"scan_{u.ns}_{t:08.2f}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f)
+
+
+class FollowCamView:
+    """로봇 하나의 3인칭 추적 카메라 prim + 뷰포트 창. 위치 · yaw 만 지수 평활로 따라간다 (걸음 흔들림 없음)."""
+
+    def __init__(self, stage, unit, k, res):
+        from omni.kit.viewport.utility import create_viewport_window
+        self.unit = unit
+        self.path = f"/World/FollowCams/{unit.ns}"
+        cam = UsdGeom.Camera.Define(stage, self.path)
+        cam.CreateFocalLengthAttr(14.0)
+        cam.CreateClippingRangeAttr(Gf.Vec2f(0.05, 500.0))
+        self.op = UsdGeom.Xformable(cam).AddTransformOp()
+        self.smoother = FollowCamSmoother(unit.spawn_pos[0], unit.spawn_pos[1], unit.spawn_yaw,
+                                          back=1.5, up=0.8, look_z=0.30)
+        self._set(*self.smoother.pose())
+        w, h = res
+        self.window = create_viewport_window(name=f"Follow {unit.ns}", width=w, height=h + 40,
+                                             position_x=40 + k * 40, position_y=60 + k * (h + 80),
+                                             camera_path=self.path)
+        self.res = res
+        if self.window is not None:
+            vp = self.window.viewport_api
+            vp.set_texture_resolution(res)
+            self.res = tuple(int(v) for v in vp.resolution)
+
+    def _set(self, eye, tgt):
+        view = Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*tgt), Gf.Vec3d(0.0, 0.0, 1.0))
+        self.op.Set(view.GetInverse())
+
+    def update(self, dt):
+        u = self.unit
+        self._set(*self.smoother.update(float(u.pos[0]), float(u.pos[1]), float(u.yaw), dt))
+
+
+def overview_pose(spawns):
+    """메인 뷰포트용: 모든 spawn 을 비스듬히 내려다보는 시점."""
+    cx = sum(s[0] for s in spawns) / len(spawns)
+    cy = sum(s[1] for s in spawns) / len(spawns)
+    spread = max([math.hypot(s[0] - cx, s[1] - cy) for s in spawns] + [2.0])
+    d = 3.0 + 1.6 * spread
+    return np.array([cx - d, cy - d, 2.0 + 1.4 * d]), np.array([cx, cy, 0.0])
+
+
+def write_spawn_poses(units):
+    path = os.path.expanduser(ARGS.spawn_poses_out)
+    rows = [{"name": u.ns, "x": float(u.spawn_pos[0]), "y": float(u.spawn_pos[1]), "yaw": u.spawn_yaw,
+             "prim": u.prim, "odom_frame": u.odom_frame, "base_frame": u.base_frame, "lidar_frame": u.lidar_frame}
+            for u in units]
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(spawn_poses_yaml(rows, time.strftime("%Y-%m-%d %H:%M:%S") + " run_go2_multi_bridge.py"))
+    return path
+
+
 def main():
     mode = ARGS.mode
     n = ARGS.robots
-    units = [Go2Unit(i + 1, SPAWNS[i], mode, ARGS.cmd_timeout) for i in range(n)]
+    units = [Go2Unit(i + 1, NAMES[i], SPAWNS[i], mode, ARGS.cmd_timeout) for i in range(n)]
     gap = min_spawn_gap(SPAWNS)
-    print(f"[Multi] robots={n} mode={mode} fire={'off' if ARGS.no_fire else 'on'} "
+    print(f"[Multi] robots={n} names={NAMES} mode={mode} fire={'off' if ARGS.no_fire else 'on'} "
           f"headless={ARGS.headless} realtime={'off' if ARGS.no_realtime else 'on'} "
           f"spawns={[tuple(round(v, 2) for v in s) for s in SPAWNS]} min_gap={gap:.2f} m", flush=True)
     if gap < 1.0:
@@ -455,11 +647,14 @@ def main():
         apply_rtx_disaster_settings()
     stage = ctx.get_stage()
 
-    cam_i = min(max(ARGS.cam_robot, 1), n) - 1
+    cam_i = NAMES.index(ARGS.cam_robot) if ARGS.cam_robot in NAMES else min(max(int(ARGS.cam_robot), 1), n) - 1
     cam_eye0, cam_tgt0 = cam_pose(units[cam_i].spawn_pos, units[cam_i].spawn_yaw)
     removed = clear_spawn_debris(stage, [(s[0], s[1]) for s in SPAWNS],
                                  None if ARGS.headless else (float(cam_eye0[0]), float(cam_eye0[1])))
-    print(f"[Multi] spawn 주변 잔해 제거 {len(removed)}개: {removed}", flush=True)
+    if ARGS.clear_debris == "all":
+        print(f"[Multi] --clear-debris all: 잔해 · 넘어진 소품 {len(removed)}개 모두 제거 (경로 추종 시험용)", flush=True)
+    else:
+        print(f"[Multi] spawn 주변 잔해 제거 {len(removed)}개: {removed}", flush=True)
 
     rendering_dt = 1.0 / 50.0
     physics_dt = 1.0 / 200.0
@@ -485,7 +680,7 @@ def main():
             if drv:
                 drv.CreateTypeAttr("force")
     for u in units:
-        robot = SingleArticulation(prim_path=u.prim, name=f"go2_{u.idx}",
+        robot = SingleArticulation(prim_path=u.prim, name=f"go2_{u.ns}",
                                    position=u.spawn_pos, orientation=u.spawn_quat)
         world.scene.add(robot)
         u.robot = robot
@@ -515,23 +710,46 @@ def main():
             elif child.GetName().startswith("EmergencyRed_"):
                 emergency_lights.append((inten_attr, base_val, idx * 0.9))
 
+    follow_cams = []
     if not ARGS.headless:
-        set_camera_view(eye=cam_eye0, target=cam_tgt0)
+        if ARGS.follow_cams:
+            # 메인 뷰포트는 두 로봇을 함께 내려다보는 고정 시점, 로봇마다 추적 창
+            ov_eye, ov_tgt = overview_pose(SPAWNS)
+            set_camera_view(eye=ov_eye, target=ov_tgt)
+            for k, u in enumerate(units):
+                fc = FollowCamView(stage, u, k, CAM_RES[k])
+                follow_cams.append(fc)
+                print(f"[Multi] 추적 카메라 {fc.path} → 창 'Follow {u.ns}' {fc.res[0]}x{fc.res[1]}", flush=True)
+        else:
+            set_camera_view(eye=cam_eye0, target=cam_tgt0)
+    elif ARGS.follow_cams:
+        print("[Multi] --headless 라 --follow-cams 는 무시", flush=True)
 
-    ros = MultiRosIO(units, mode)
+    sim = {"time": 0.0, "physics_step": 0, "policy_step": 0, "first": True}
+    ros = MultiRosIO(units, mode, lambda: sim["time"])
+    lidar_units = [u for u in units if u.lidar]
+    lidar_sched = LidarSchedule(len(lidar_units), step_hz=1.0 / rendering_dt, rate_hz=ARGS.lidar_rate)
+    lidar_slot = {u.idx: k for k, u in enumerate(lidar_units)}
+    lidar_z = ARGS.floor_z + ARGS.lidar_height
+    print(f"[Multi] 라이다 {[u.ns for u in lidar_units]} 높이 {ARGS.lidar_height:.2f} m (world z {lidar_z:.2f}), "
+          f"{ARGS.lidar_rate:.0f} Hz = 정책 {lidar_sched.period} 스텝마다, 시작 스텝 {lidar_sched.offsets}", flush=True)
+    if ARGS.lidar_dump:
+        os.makedirs(ARGS.lidar_dump, exist_ok=True)
+    if ARGS.spawn_poses_out:
+        print(f"[Multi] 출발 pose 기록: {write_spawn_poses(units)}", flush=True)
     spin_n = ARGS.spin_per_frame if ARGS.spin_per_frame > 0 else max(2, n)
     print(f"[Multi] 프레임당 spin_once {spin_n} 회", flush=True)
     trace_dir = ARGS.trace or default_trace_dir()
     for u in units:
         u.trace = TraceWriter(os.path.join(trace_dir, f"{u.ns}.csv"), flush_every=1)
-    print(f"[Multi] 지나간 길 기록: {trace_dir}/robotN.csv", flush=True)
+    print(f"[Multi] 지나간 길 기록: {trace_dir}/<ns>.csv", flush=True)
 
     perf_keys = ["loop", "step", "physx", "other", "cb", "state", "scan"] + \
-                [f"scan_{u.idx}" for u in units] + ["policy", "apply", "act", "pub", "spin"]
+                [f"scan_{u.ns}" for u in units] + ["lidar"] + [f"lidar_{u.ns}" for u in lidar_units] + \
+                ["policy", "apply", "act", "pub", "spin", "cams"]
     perf = PerfLog(ARGS.perf_csv or default_perf_path(), period=ARGS.perf_period, keys=perf_keys)
     print(f"[Multi] 성능 로그: {perf.path} ({ARGS.perf_period:.0f} s 마다)", flush=True)
 
-    sim = {"time": 0.0, "physics_step": 0, "first": True}
     # PhysX 시간 측정: pre / post step 이벤트 사이 시간에서, 그 사이에 돈 우리 콜백 시간을 뺀다
     px = {"pre": None, "cb_in": 0.0, "frame_ms": 0.0, "substeps": 0}
     pc = time.perf_counter
@@ -559,7 +777,7 @@ def main():
             sim["first"] = False
 
         if sim["physics_step"] % decimation == 0:
-            now = time.monotonic()
+            now = sim["time"]                     # 명령 타임아웃 · 넘어짐 뒤 정지 모두 시뮬레이션 시간 기준
             # 1. 상태 읽기 (N 대)
             t = pc()
             live = []
@@ -598,7 +816,7 @@ def main():
                 for u, pos, _q, _l, _a, _g, yaw, _jq, _jqd in live:
                     t = pc()
                     scans.append(raycast_height_scan(scene_query, pos, yaw, u.prim))
-                    perf.add(f"scan_{u.idx}", (pc() - t) * 1000.0)
+                    perf.add(f"scan_{u.ns}", (pc() - t) * 1000.0)
                 perf.add("scan", (pc() - t_all) * 1000.0)
 
                 # 3. 명령 + 관측 (N, 235) → 한 번 추론
@@ -630,14 +848,35 @@ def main():
                         u.robot.apply_action(ArticulationAction(joint_positions=u.target_sim))
                 perf.add("apply", (pc() - t) * 1000.0)
 
-                # 5. ROS 출력 + 지나간 길
+                # 5. 라이다 (10 Hz, 로봇마다 다른 스텝)
+                scans_out = []
+                t_all = pc()
+                for u, pos, _q, _l, _a, _g, yaw, _jq, _jqd in live:
+                    if u.lidar and lidar_sched.due(sim["policy_step"], lidar_slot[u.idx]):
+                        t = pc()
+                        dump = bool(ARGS.lidar_dump) and sim["time"] >= u.next_dump
+                        ranges, paths = lidar_scan(scene_query, pos, yaw, u.prim, lidar_z, want_paths=dump)
+                        perf.add(f"lidar_{u.ns}", (pc() - t) * 1000.0)
+                        scans_out.append((u, ranges))
+                        if dump:
+                            u.next_dump = sim["time"] + ARGS.lidar_dump_period
+                            dump_scan(u, sim["time"], pos, yaw, lidar_z, ranges, paths)
+                perf.add("lidar", (pc() - t_all) * 1000.0)
+
+                # 6. ROS 출력 + 지나간 길 (stamp = 시뮬레이션 시간)
                 t = pc()
-                ros.publish([(u, pos, quat, lin_b, ang_b) for (u, pos, quat, lin_b, ang_b, *_r) in live])
+                ros.publish_clock(sim["time"])
+                ros.publish([(u, pos, quat, lin_b, ang_b) for (u, pos, quat, lin_b, ang_b, *_r) in live], sim["time"])
+                for u, ranges in scans_out:
+                    ros.publish_scan(u, sim["time"], ranges)
                 for u, pos, _q, _l, _a, _g, yaw, _jq, _jqd in live:
                     u.trace.write(sim["time"], float(pos[0]), float(pos[1]), yaw,
                                   float(u.base_command[0]), float(u.base_command[2]))
                     u.pos, u.yaw = pos, yaw
                 perf.add("pub", (pc() - t) * 1000.0)
+            else:
+                ros.publish_clock(sim["time"])
+            sim["policy_step"] += 1
 
         if ARGS.actuator == "dcmotor":
             t = pc()
@@ -694,7 +933,12 @@ def main():
                 sim["first"] = True
                 reset_needed = False
 
-            if not ARGS.headless and not ARGS.no_follow_cam and render_frame % 2 == 0:
+            if follow_cams:
+                t = pc()
+                for fc in follow_cams:
+                    fc.update(rendering_dt)
+                perf.add("cams", (pc() - t) * 1000.0)
+            elif not ARGS.headless and not ARGS.no_follow_cam and render_frame % 2 == 0:
                 cu = units[cam_i]
                 eye, tgt = cam_pose(cu.pos, cu.yaw)
                 cam_eye += 0.12 * (eye - cam_eye)
@@ -710,10 +954,11 @@ def main():
 
             perf.add("loop", (pc() - t_loop) * 1000.0)
             extra = {"robots": n, "fire": int(not ARGS.no_fire), "headless": int(ARGS.headless),
-                     "realtime": int(not ARGS.no_realtime)}
+                     "realtime": int(not ARGS.no_realtime), "follow_cams": len(follow_cams),
+                     "lidar_h": ARGS.lidar_height if lidar_units else ""}
             for u in units:
-                extra[f"falls_{u.idx}"] = u.falls
-                extra[f"cmd_rx_{u.idx}"] = u.holder.count
+                extra[f"falls_{u.ns}"] = u.falls
+                extra[f"cmd_rx_{u.ns}"] = u.holder.count
             row = perf.maybe_flush(time.monotonic(), sim["time"], extra)
             if row is not None:
                 where = " ".join(f"{u.ns}=({float(u.pos[0]):.2f},{float(u.pos[1]):.2f}) "

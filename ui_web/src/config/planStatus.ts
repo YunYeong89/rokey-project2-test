@@ -1,5 +1,5 @@
 /**
- * /robot1/plan_status (std_msgs/String) 값. ares_planning/plan_status.py 와 같은 값.
+ * /<ns>/plan_status (std_msgs/String) 값. ares_planning/plan_status.py 와 같은 값.
  * path_planner 가 PLANNING / NO_PATH 를 내고, path_follower 의 follow_status 를 중계해
  * FOLLOWING / ARRIVED / FAILED 를 낸다.
  */

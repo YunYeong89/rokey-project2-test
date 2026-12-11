@@ -2,7 +2,7 @@ import { Ros, Service, Topic } from 'roslib'
 import { stateLabel } from '../config/missionStates'
 import { planStatusView } from '../config/planStatus'
 import {
-  GOAL_TOPICS, MAP_COMPRESSION, ODOM_THROTTLE_MS, PLAN_STATUS_TOPICS, RECONNECT_MAX_MS, RECONNECT_MIN_MS,
+  MAP_COMPRESSION, ODOM_THROTTLE_MS, RECONNECT_MAX_MS, RECONNECT_MIN_MS, ROBOT_TOPICS,
   SERVICE_TIMEOUT_MS, SERVICES, TOPICS, type ServiceKind,
 } from '../config/rosNames'
 import { formatGoal, makePoseStamped, type PoseStampedMsg } from './goalPose'
@@ -10,7 +10,8 @@ import {
   CELL_PROBLEM_TEXT, cellProblemAt, occupancyToRgba, yawFromQuaternion, type GoalPose, type MapInfo, type Point,
 } from '../map/mapGeometry'
 import { MAP_PALETTE } from '../theme'
-import { ROBOT_IDS, type AresStore, type RobotId } from './store'
+import { robotDef, ROBOT_IDS, type RobotId } from '../config/robots'
+import type { AresStore } from './store'
 import { formatStamp, stampToSec } from './time'
 import { appendTrail } from './trail'
 
@@ -163,7 +164,8 @@ export class RosClient {
   private subscribeAll(ros: Ros): void {
     const s = this.store
     for (const id of ROBOT_IDS) {
-      const t = new Topic<PoseStampedMsg>({ ros, name: GOAL_TOPICS[id].name, messageType: GOAL_TOPICS[id].type })
+      const g = ROBOT_TOPICS[id].goal
+      const t = new Topic<PoseStampedMsg>({ ros, name: g.name, messageType: g.type })
       t.advertise()
       this.goalTopics[id] = t
     }
@@ -183,24 +185,22 @@ export class RosClient {
       s.notify()
     }
     const odomOpts = { throttle_rate: ODOM_THROTTLE_MS, queue_length: 1 }
-    this.sub<OdometryMsg>(ros, TOPICS.robot1Odom, odom(1), odomOpts)
-    this.sub<OdometryMsg>(ros, TOPICS.robot2Odom, odom(2), odomOpts)
+    for (const id of ROBOT_IDS) this.sub<OdometryMsg>(ros, ROBOT_TOPICS[id].odom, odom(id), odomOpts)
     const plan = (id: RobotId) => (m: PathMsg) => {
       s.robots[id].plan = toPoints(m.poses)
       s.notify()
     }
-    this.sub<PathMsg>(ros, TOPICS.robot1Plan, plan(1))
-    this.sub<PathMsg>(ros, TOPICS.robot2Plan, plan(2))
-    // 지나온 길은 odom 으로 직접 그린다 (/robot1/trail 같은 별도 토픽 없이 Nav2 와도 동작)
+    for (const id of ROBOT_IDS) this.sub<PathMsg>(ros, ROBOT_TOPICS[id].plan, plan(id))
+    // 지나온 길은 odom 으로 직접 그린다 (/<ns>/trail 같은 별도 토픽 없이 Nav2 와도 동작)
     for (const id of ROBOT_IDS) {
-      this.sub<StringMsg>(ros, PLAN_STATUS_TOPICS[id], (m) => this.onPlanStatus(id, m.data.trim()))
+      this.sub<StringMsg>(ros, ROBOT_TOPICS[id].planStatus, (m) => this.onPlanStatus(id, m.data.trim()))
     }
     // 목표 마커는 누가 보냈든 (웹 · RViz · CLI · 임무 FSM) 현재 목표를 보여 준다.
     // QoS 를 정하지 않으면 rosbridge 는 "발행자가 모두 TRANSIENT_LOCAL 이면 TRANSIENT_LOCAL" 로
     // 구독하는데, 이 웹이 advertise 한 goal_pose 발행자(rosbridge 발행자는 항상 TRANSIENT_LOCAL)
     // 때문에 TRANSIENT_LOCAL 로 잡혀 RViz · CLI (VOLATILE) 목표를 못 받는다.
     for (const id of ROBOT_IDS) {
-      this.sub<PoseStampedMsg>(ros, GOAL_TOPICS[id], (m) => {
+      this.sub<PoseStampedMsg>(ros, ROBOT_TOPICS[id].goal, (m) => {
         const p = m.pose
         s.goals[id] = { x: p.position.x, y: p.position.y, yaw: yawFromQuaternion(p.orientation) }
         s.notify()
@@ -232,7 +232,7 @@ export class RosClient {
     if (next === s.planStatuses[id]) return
     s.planStatuses[id] = next
     const v = planStatusView(next)
-    s.addLog(v.tone === 'err' ? 'error' : v.tone === 'ok' ? 'ok' : 'info', `${id}호기 ${v.label} (${next})`)
+    s.addLog(v.tone === 'err' ? 'error' : v.tone === 'ok' ? 'ok' : 'info', `${robotDef(id).label} ${v.label} (${next})`)
   }
 
   private onMap(m: OccupancyGridMsg): void {
@@ -271,15 +271,16 @@ export class RosClient {
 
   // ---- 발행 -------------------------------------------------------------
   /**
-   * 로봇 id 의 목표 지점 발행 (/robotN/goal_pose, 기본 1호기). 발행하지 않으면 경고를 남기고 false:
+   * 로봇 id 의 목표 지점 발행 (/<id>/goal_pose). 발행하지 않으면 경고를 남기고 false:
    * rosbridge 연결 없음, 지도 없음, 목표가 벽(> 50) · 미지(-1) · 지도 밖.
    */
-  publishGoal(goal: GoalPose, id: RobotId = 1): boolean {
+  publishGoal(goal: GoalPose, id: RobotId = ROBOT_IDS[0]): boolean {
+    const name = robotDef(id).label
     const s = this.store
     const topic = this.goalTopics[id]
     const reject = (why: string) => {
-      s.goalWarning = { text: `${id}호기 목표 지정 안 함: ${why}`, atMs: performance.now() }
-      s.addLog('warn', `${id}호기 목표 지정 안 함: ${why} ${formatGoal(goal)}`)
+      s.goalWarning = { text: `${name} 목표 지정 안 함: ${why}`, atMs: performance.now() }
+      s.addLog('warn', `${name} 목표 지정 안 함: ${why} ${formatGoal(goal)}`)
       return false
     }
     if (!this.ros?.isConnected || !topic) return reject('rosbridge 연결 안 됨')
@@ -289,7 +290,7 @@ export class RosClient {
     s.goalWarning = null
     topic.publish(makePoseStamped(goal, s.simTimeSec))
     s.goals[id] = goal
-    s.addLog('state', `${id}호기 목표 지정 ${formatGoal(goal)} → ${GOAL_TOPICS[id].name}`)
+    s.addLog('state', `${name} 목표 지정 ${formatGoal(goal)} → ${ROBOT_TOPICS[id].goal.name}`)
     return true
   }
 

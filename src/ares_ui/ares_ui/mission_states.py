@@ -30,10 +30,10 @@ ALL_STATES = (
 # 한국어 표시 이름
 STATE_LABELS = {
     IDLE: '대기',
-    DISPATCH_R1: '1호기 출동',
+    DISPATCH_R1: 'scout 출동',
     SEARCHING: '탐색 중',
     VICTIM_FOUND: '요구조자 발견',
-    DISPATCH_R2: '2호기 출동',
+    DISPATCH_R2: 'support 출동',
     DELIVERING: '물자 전달 중',
     RETURNING: '복귀 중',
     DONE: '임무 완료',
@@ -44,7 +44,7 @@ STATE_LABELS = {
 PHASE_LABELS = {
     1: '이동',
     2: '탐지',
-    3: '2호기 지원',
+    3: 'support 지원',
     4: '마무리',
 }
 
