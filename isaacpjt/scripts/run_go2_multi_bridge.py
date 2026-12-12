@@ -15,7 +15,7 @@ ROS 2 (Isaac 내부 Jazzy rclpy, 노드 하나 /go2_multi_bridge). <ns> = scout,
   발행 /clock (rosgraph_msgs/Clock)  시뮬레이션 시간, 정책 스텝 50 Hz
        /<ns>/odom (nav_msgs/Odometry, 50 Hz)  frame <ns>/odom → <ns>/base_link
        /<ns>/front_camera/(image, depth, camera_info, scan)  --front-cam 일 때만: 앞쪽 카메라 (front_cam.py)
-       /<ns>/scan_multi  --lidar-layers 일 때만: 여러 높이에서 가장 가까운 거리 (장애물용)
+       /<ns>/scan_obstacles  --lidar-layers 일 때만: 여러 높이에서 가장 가까운 거리 (장애물용)
        /<ns>/scan (sensor_msgs/LaserScan, 10 Hz)  frame <ns>/lidar_link, 360°, 1°, 0.1~12 m, PhysX 레이캐스트
        /tf  <ns>/odom → <ns>/base_link,  /tf_static  <ns>/base_link → <ns>/lidar_link
        pose = Isaac world 좌표 그대로 (world = map = <ns>/odom: launch 의 localization:=static 항등 TF),
@@ -101,7 +101,7 @@ def parse_args():
     ap.add_argument("--lidar-robots", default="all",
                     help='라이다를 켤 로봇 이름 쉼표 목록, "all" (기본, support 포함) 또는 "none"')
     ap.add_argument("--lidar-layers", default="",
-                    help="장애물용 라이다 높이 여러 개 [바닥 위 m], 예 0.15,0.30,0.45 → /<ns>/scan_multi (방위마다 가장 가까운 거리). "
+                    help="장애물용 라이다 높이 여러 개 [바닥 위 m], 예 0.10,0.30,0.50 → /<ns>/scan_obstacles (방위마다 가장 가까운 거리). "
                          "/<ns>/scan 은 그대로 --lidar-height 한 줄 (SLAM 용). 기본 끔")
     ap.add_argument("--front-cam", action="store_true", help="로봇마다 앞쪽 카메라 (컬러 · 깊이, front_cam.py). 기본 끔")
     ap.add_argument("--front-cam-rate", type=float, default=2.5, help="앞쪽 카메라 주기 [Hz] (기본 2.5)")
@@ -638,7 +638,7 @@ class MultiRosIO:
                 st.transform.rotation.w = 1.0
                 statics.append(st)
             if LIDAR_LAYERS and u.lidar:
-                self.multi_pubs[u.idx] = self.node.create_publisher(LaserScan, f"/{u.ns}/scan_multi", 10)
+                self.multi_pubs[u.idx] = self.node.create_publisher(LaserScan, f"/{u.ns}/scan_obstacles", 10)
             if ARGS.front_cam:
                 for parent, child, xyz, q in front_cam.static_transforms(u.ns, u.base_frame):
                     st = TransformStamped()

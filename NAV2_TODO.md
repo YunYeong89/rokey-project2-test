@@ -1,26 +1,20 @@
 # Nav2 남은 일 (2026-12-12 기준)
 
-실행: `ros2 launch src/ares_planning/launch/nav2_go2.launch.py robots:=robot1,robot2 min_radius:=0.5 scan_topic:=scan_multi front_camera:=true rosbridge:=true`
-브리지: `run_go2_multi_bridge.py … --lidar-layers 0.15,0.30,0.45 --front-cam --cmd-smooth skip-arc --cmd-min-vx 0.43 --cmd-max-wz 1.0`
+실행: `ros2 launch src/ares_planning/launch/nav2_go2.launch.py robots:=robot1,robot2 scan_topic:=scan_obstacles rosbridge:=true`
+브리지: `run_go2_multi_bridge.py … --clear-debris low --lidar-layers 0.10,0.30,0.50 --cmd-smooth skip-arc --cmd-min-vx 0.43 --cmd-max-wz 1.0 --fall-reset inplace`
 
-## 되는 것
-- 로비에서 라이다 한 줄 (`scan`) 로 로봇 2대 목표 8/8 도착, 부딪힘 0.
-- 라이다 여러 높이 + 앞쪽 카메라 깊이로 서쪽 복도의 뒤집힌 침상을 피해 robot2 도착 (25초, 부딪힘 0, **1번만 시험**).
+## 되는 것 (두 대 동시, `/robotN/navigate` 액션으로 시험)
+- planner 를 도착 방향을 안 보는 NavFn 으로 바꿈 (Smac Hybrid 는 방향이 안 맞으면 길이 있어도 실패했다). 8방향 선택 코드는 지움.
+- 로비 8/8 도착 (복구 0), 서쪽 잔해 복도 6/7 도착, 넘어짐 0. 화면 없이 RTF 1.00.
 
 ## 남은 문제
-1. **도착 방향 고정 → "경로 없음"**. DUBIN (앞으로만) 계획은 도착 방향까지 맞추려 해서, 문 방향과 안 맞으면 1 m 넘는 통로가 있어도 실패한다.
-   Jazzy 1.3.14 에는 "아무 방향이나" (`goal_heading_mode`) 설정이 없다.
-   - 임시 해결: `tools/nav2_goal_relay.py` 가 8방향으로 경로를 물어 가장 짧은 방향을 고른다. 막히면 최대 6번 다시 고른다. 되는 것은 확인했지만 시험이 적다.
-   - 후보: 새 Nav2 버전, 또는 방향을 안 보는 planner (NavFn · Smac 2D) 를 예비로.
-2. **잔해에 바짝 붙어 걸음**. robot1 이 (-39.5, 21.6) 에서 카트의 튀어나온 바퀴에 왼쪽 어깨가 걸림 (Prop_070), 목표 (-44.07, 30.27) 실패.
-   옆 여유 4.5 → 8.5 cm, `cost_scaling_factor` 4 → 2.5, `cost_penalty` 2 → 3 으로 바꿨지만 **아직 시험하지 못함**. 0.5 m 보다 좁은 틈은 이제 못 지나간다.
-3. **걸린 자리를 기억하지 못함**. 복구가 costmap 을 지우므로 센서에 안 보이는 물체면 같은 곳으로 다시 들어간다.
-   → 전진 명령이 있는데 3초쯤 못 움직이면 그 앞을 장애물로 표시하는 기능.
-4. **복구가 늦고 맹목적**. 10초 동안 0.3 m 못 가야 시작하고, 길이 없으면 0.6 m 후진을 5번까지 되풀이한다.
-5. **시작에 걸려 있으면 못 나옴**. 앞으로만 계획하므로 코앞이 막히면 후진 복구에만 기댄다 (REEDS_SHEPP 는 후진 보행 안정성부터 확인해야 함).
-6. **Nav2 가 준비되기 전에 보낸 목표는 바로 FAILED**. 준비될 때까지 기다렸다 보내게 바꿀 것.
-7. 앞쪽 카메라 높이 기준 0.10~0.50 m 는 어림값이다. 바닥에서 0.40 m 떠 있는 판 (Slab_Corr_WestWing1) 근처에서 확인할 것.
-8. 다른 로봇이 지나간 자리가 앞쪽 카메라 층에 남을 수 있다 (그쪽을 다시 봐야 지워짐).
+1. **robot2 가 (-41.3, 10.7) 에서 막힘** (방 (-44.26, 8.66) 에서 (-29, 13) 으로 나오는 길, error 104). 북쪽으로 걷다가 앞쪽 충돌 예측이 계속 걸려
+   멈췄고 (`detected collision ahead` → `Controller patience exceeded`), 29 초 동안 복구를 22 번 했지만 못 나왔다.
+   서쪽 벽과 잔해 사이의 좁은 곳이다. 경로가 벽 쪽에 붙어 있었다. 후진이 왜 듣지 않았는지는 확인하지 않음.
+2. robot1 이 (-38.5, 14.0) 문틀에 한 번 부딪힘 (도착은 함). 목표 근처에서 벽에 붙는 경로.
+3. (-44.07, 30.27) 은 목표점 자체가 물체에서 22 cm 라 로봇 반폭 (24 cm) 보다 좁다. 목표를 옮길 것.
+4. 걸린 자리를 기억하지 못함: 복구가 costmap 을 지운다. 센서에 안 보이는 물체면 같은 곳으로 다시 간다.
+5. 복구 조건이 늦음: 10 초 동안 0.3 m 못 가야 시작.
 
 ## 시험하며 알게 된 것
 - Isaac 화면 표시 모드에서 render product 는 3 프레임 켜고 6 프레임째 읽어야 새 영상이 온다. 1 프레임만 켜면 옛 영상이 그대로 나와 가짜 장애물이 생긴다.
