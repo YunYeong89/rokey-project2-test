@@ -73,7 +73,7 @@ from go2_multi_core import (  # noqa: E402
     is_own_body, lidar_angles, min_spawn_gap, parse_names, parse_res, parse_spawns, resolve_friction, robot_prim, sim_stamp,
     spawn_poses_yaml, ORIGINAL_EFFORT, TRAIN_DAMPING, TRAIN_EFFORT_LIMIT, TRAIN_SATURATION_EFFORT,
     TRAIN_STIFFNESS, TRAIN_VELOCITY_LIMIT, DEFAULT_FOOT_FRICTION, dc_motor_effort, per_joint,
-    INPLACE_TRAIL_LEN, INPLACE_TRAIL_STEP, flat_heading, pick_stand_pose)
+    INPLACE_TRAIL_LEN, INPLACE_TRAIL_STEP, pick_stand_pose)
 
 
 def parse_args():
@@ -142,7 +142,7 @@ def parse_args():
                     help='출발 pose 기록 파일 (기본 ~/ares_logs/spawn_poses.yaml, "" 이면 쓰지 않음)')
     ap.add_argument("--reset-hold", type=float, default=1.0, help="넘어져서 reset 된 뒤 cmd 를 0 으로 두는 시간 [s]")
     ap.add_argument("--fall-reset", choices=("start", "inplace"), default="start",
-                    help="넘어지면 다시 세울 곳. start (기본) = 시작 위치, inplace = 넘어진 자리에서 보던 방향 그대로 (그 자리가 잔해 · "
+                    help="넘어지면 다시 세울 곳. start (기본) = 시작 위치, inplace = 넘어진 자리에서 넘어지기 전 방향 그대로 (그 자리가 잔해 · "
                          "벽 · 다른 로봇으로 막혔으면 최근 지나온 빈 자리, 모두 막혔으면 시작 위치). /<ns>/reset_pose 는 항상 시작 위치")
     ap.add_argument("--no-realtime", action="store_true",
                     help="실시간 맞추기를 끈다 (최대 속도로 돌려 여유를 잰다. RTF 가 1 을 넘을 수 있음)")
@@ -477,6 +477,7 @@ class Go2Unit:
         self.gait = self.gait_contacts = None
         self.tau_sub = []                    # 직전 정책 스텝의 물리 스텝별 (토크, 한계에 잘린 관절) (기록용)
         self.contact_sub = []
+        self.upright_yaw = float(yaw)                     # 마지막으로 똑바로 서 있을 때의 방향 (넘어지면 몸이 돌아가므로)
         self.trail = deque(maxlen=INPLACE_TRAIL_LEN)      # 최근 똑바로 서 있던 (x, y, yaw), --fall-reset inplace 용
         self.robot = None
         self.trace = None
@@ -503,7 +504,10 @@ class Go2Unit:
 
     def note_upright(self, x, y, yaw, grav_z):
         """똑바로 서 있을 때 (기울기 약 18도 미만) 지나온 자리를 일정 간격으로 남긴다."""
-        if grav_z < -0.95 and (not self.trail or math.hypot(x - self.trail[-1][0], y - self.trail[-1][1]) >= INPLACE_TRAIL_STEP):
+        if grav_z >= -0.95:
+            return
+        self.upright_yaw = yaw
+        if not self.trail or math.hypot(x - self.trail[-1][0], y - self.trail[-1][1]) >= INPLACE_TRAIL_STEP:
             self.trail.append((x, y, yaw))
 
     def reset(self, pose=None):
@@ -511,6 +515,7 @@ class Go2Unit:
         if pose is None:
             place_pos, place_quat = self.spawn_pos, self.spawn_quat
             self.trail.clear()
+            self.upright_yaw = self.spawn_yaw
         else:
             place_pos = np.array(pose[:3], dtype=np.float32)
             place_quat = np.array([math.cos(pose[3] * 0.5), 0.0, 0.0, math.sin(pose[3] * 0.5)], dtype=np.float32)
@@ -1279,7 +1284,7 @@ def main():
                         u.recorder.fell()
                     place, where = None, "시작 위치로"
                     if ARGS.fall_reset == "inplace":
-                        fall = (float(pos[0]), float(pos[1]), flat_heading(float(R_wb[0, 0]), float(R_wb[1, 0]), u.yaw))
+                        fall = (float(pos[0]), float(pos[1]), u.upright_yaw)
                         place, i = pick_stand_pose(fall, u.trail, stand_probe(scene_query, u.prim, max(float(pos[2]), 0.3)))
                         if place is None:
                             where = "주변이 모두 막혀 시작 위치로"

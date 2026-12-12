@@ -421,11 +421,6 @@ INPLACE_MAX_STEP = 0.20       # 발밑 바닥 높이 차이가 이보다 크면 
 INPLACE_TRAIL_STEP, INPLACE_TRAIL_LEN = 0.25, 12     # 되짚어 볼 지나온 자리: 0.25 m 간격, 최대 12 개 (약 3 m)
 
 
-def flat_heading(fwd_x, fwd_y, fallback):
-    """몸 앞 방향의 수평 성분 → yaw. 거의 수직으로 선 자세 (수평 성분 < 0.2) 면 fallback."""
-    return math.atan2(fwd_y, fwd_x) if math.hypot(fwd_x, fwd_y) >= 0.2 else float(fallback)
-
-
 def pick_stand_pose(fall_xy_yaw, trail, probe):
     """다시 세울 자리: 넘어진 자리 → 최근 지나온 자리 (가까운 과거부터) 중 처음으로 비어 있는 곳.
 

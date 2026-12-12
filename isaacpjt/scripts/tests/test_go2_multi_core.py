@@ -302,7 +302,7 @@ def test_control_loop_due_every_four_steps():
 
 
 def test_pick_stand_pose_prefers_fall_spot_then_recent_trail():
-    from go2_multi_core import INPLACE_STAND_Z, flat_heading, pick_stand_pose
+    from go2_multi_core import INPLACE_STAND_Z, pick_stand_pose
     trail = [(0.0, 0.0, 0.1), (0.25, 0.0, 0.2), (0.5, 0.0, 0.3)]
     fall = (0.8, 0.0, 0.4)
     free = lambda x, y, yaw: (0.05, 0.08, False)  # noqa: E731
@@ -312,8 +312,6 @@ def test_pick_stand_pose_prefers_fall_spot_then_recent_trail():
     pose, i = pick_stand_pose(fall, trail, lambda x, y, yaw: (0.0, 0.5 if x > 0.6 else 0.0, False))   # 발밑이 덩어리 위
     assert i == 1 and pose[0] == 0.5
     assert pick_stand_pose(fall, trail, lambda x, y, yaw: (0, 0, True)) == (None, -1)
-    assert flat_heading(0.0, 0.5, 9.0) == pytest.approx(math.pi / 2)
-    assert flat_heading(0.1, 0.1, 9.0) == 9.0
 
 
 def test_fall_reset_default_is_start():
