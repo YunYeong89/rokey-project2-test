@@ -57,6 +57,7 @@ import os
 import signal
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -70,7 +71,8 @@ from go2_multi_core import (  # noqa: E402
     PerfLog, StandStillGate, control_loop_due, default_perf_path, default_trace_dir, finish_range, format_perf, frame_name,
     is_own_body, lidar_angles, min_spawn_gap, parse_names, parse_res, parse_spawns, resolve_friction, robot_prim, sim_stamp,
     spawn_poses_yaml, ORIGINAL_EFFORT, TRAIN_DAMPING, TRAIN_EFFORT_LIMIT, TRAIN_SATURATION_EFFORT,
-    TRAIN_STIFFNESS, TRAIN_VELOCITY_LIMIT, DEFAULT_FOOT_FRICTION, dc_motor_effort, per_joint)
+    TRAIN_STIFFNESS, TRAIN_VELOCITY_LIMIT, DEFAULT_FOOT_FRICTION, dc_motor_effort, per_joint,
+    INPLACE_TRAIL_LEN, INPLACE_TRAIL_STEP, flat_heading, pick_stand_pose)
 
 
 def parse_args():
@@ -138,6 +140,9 @@ def parse_args():
     ap.add_argument("--spawn-poses-out", default="~/ares_logs/spawn_poses.yaml",
                     help='출발 pose 기록 파일 (기본 ~/ares_logs/spawn_poses.yaml, "" 이면 쓰지 않음)')
     ap.add_argument("--reset-hold", type=float, default=1.0, help="넘어져서 reset 된 뒤 cmd 를 0 으로 두는 시간 [s]")
+    ap.add_argument("--fall-reset", choices=("start", "inplace"), default="start",
+                    help="넘어지면 다시 세울 곳. start (기본) = 시작 위치, inplace = 넘어진 자리에서 보던 방향 그대로 (그 자리가 잔해 · "
+                         "벽 · 다른 로봇으로 막혔으면 최근 지나온 빈 자리, 모두 막혔으면 시작 위치). /<ns>/reset_pose 는 항상 시작 위치")
     ap.add_argument("--no-realtime", action="store_true",
                     help="실시간 맞추기를 끈다 (최대 속도로 돌려 여유를 잰다. RTF 가 1 을 넘을 수 있음)")
     ap.add_argument("--no-follow-cam", action="store_true", help="메인 카메라가 로봇을 따라가지 않게")
@@ -396,6 +401,30 @@ def compute_obstacle_avoid_command(scene_query, pos, yaw, goal_xy, height_scan, 
     return np.array([0.85 * prev_vx + 0.15 * target_vx, 0.0, wz], dtype=np.float32)
 
 
+def stand_probe(scene_query, own_prim, z_ref):
+    """pick_stand_pose 의 probe: 발밑 (±0.3, ±0.2 m) 바닥 높이와, 몸통 자리에 다른 물체가 있는지. 자기 몸은 무시."""
+    foot = np.array([abs(float(dx)) <= 0.31 and abs(float(dy)) <= 0.21 for dy in GY for dx in GX])
+
+    def probe(x, y, yaw):
+        pos = (x, y, z_ref)
+        ground = z_ref - 0.5 - raycast_height_scan(scene_query, pos, yaw, own_prim)[foot]
+        lo, hi = float(ground.min()), float(ground.max())
+        hits = []
+
+        def report(hit):
+            if not is_own_body(hit.collision, own_prim):
+                hits.append(hit.collision)
+                return False
+            return True
+
+        # 몸통 + 다리 자리: 길이 0.76, 폭 0.40, 바닥 위 0.14~0.54 m
+        scene_query.overlap_box((0.38, 0.20, 0.20), (x, y, hi + 0.34),
+                                (0.0, 0.0, math.sin(yaw * 0.5), math.cos(yaw * 0.5)), report, False)
+        return lo, hi, bool(hits)
+
+    return probe
+
+
 class Go2Unit:
     """로봇 한 대의 상태 (Isaac 핸들 · 관절 매핑 · 마지막 행동 · 명령 · 넘어짐 · trace)."""
 
@@ -422,6 +451,7 @@ class Go2Unit:
         self.crouch_s = 0.0
         self.gains_checked = False
         self.reset_requested = False
+        self.trail = deque(maxlen=INPLACE_TRAIL_LEN)      # 최근 똑바로 서 있던 (x, y, yaw), --fall-reset inplace 용
         self.robot = None
         self.trace = None
         self.pos = self.spawn_pos.copy()
@@ -445,7 +475,19 @@ class Go2Unit:
         self.target_sim = self.default_pos_sim.copy()
         return dof_names
 
-    def reset(self):
+    def note_upright(self, x, y, yaw, grav_z):
+        """똑바로 서 있을 때 (기울기 약 18도 미만) 지나온 자리를 일정 간격으로 남긴다."""
+        if grav_z < -0.95 and (not self.trail or math.hypot(x - self.trail[-1][0], y - self.trail[-1][1]) >= INPLACE_TRAIL_STEP):
+            self.trail.append((x, y, yaw))
+
+    def reset(self, pose=None):
+        """pose = None 이면 시작 위치, (x, y, z, yaw) 면 그 자리에 기본 자세로 세운다."""
+        if pose is None:
+            place_pos, place_quat = self.spawn_pos, self.spawn_quat
+            self.trail.clear()
+        else:
+            place_pos = np.array(pose[:3], dtype=np.float32)
+            place_quat = np.array([math.cos(pose[3] * 0.5), 0.0, 0.0, math.sin(pose[3] * 0.5)], dtype=np.float32)
         ctrl = self.robot.get_articulation_controller()
         if ARGS.actuator == "dcmotor":
             # Isaac Lab 명시적 actuator: kp·kd 는 토크 계산에만 쓰고 PhysX 드라이브에는 0 을 넣는다
@@ -462,7 +504,7 @@ class Go2Unit:
             if ARGS.actuator == "dcmotor" and (np.any(kps != 0.0) or np.any(kds != 0.0)):
                 raise RuntimeError("dcmotor 인데 PhysX 드라이브 게인이 0 이 아님")
             self.gains_checked = True
-        self.robot.set_world_pose(position=self.spawn_pos, orientation=self.spawn_quat)
+        self.robot.set_world_pose(position=place_pos, orientation=place_quat)
         self.robot.set_linear_velocity(np.zeros(3, dtype=np.float32))
         self.robot.set_angular_velocity(np.zeros(3, dtype=np.float32))
         self.robot.set_joint_positions(self.default_pos_sim)
@@ -1152,13 +1194,23 @@ def main():
                     u.falls += 1
                     if ARGS.policy_check:
                         u.recorder.fell()
+                    place, where = None, "시작 위치로"
+                    if ARGS.fall_reset == "inplace":
+                        fall = (float(pos[0]), float(pos[1]), flat_heading(float(R_wb[0, 0]), float(R_wb[1, 0]), u.yaw))
+                        place, i = pick_stand_pose(fall, u.trail, stand_probe(scene_query, u.prim, max(float(pos[2]), 0.3)))
+                        if place is None:
+                            where = "주변이 모두 막혀 시작 위치로"
+                        else:
+                            where = ("그 자리" if i == 0 else f"그 자리가 막혀 {math.dist(place[:2], fall[:2]):.2f} m 떨어진 지나온 자리") + \
+                                    f" ({place[0]:.2f}, {place[1]:.2f}, {place[2]:.2f}, yaw {place[3]:.2f}) 에서"
                     print(f"[Multi] {u.ns} 넘어짐 #{u.falls}: t={sim['time']:.1f}s pos=({float(pos[0]):.2f}, "
                           f"{float(pos[1]):.2f}, {float(pos[2]):.2f}) cmd=({float(u.base_command[0]):.2f}, "
-                          f"{float(u.base_command[2]):.2f}) → {u.ns} 만 시작 위치로 reset, cmd 0 "
+                          f"{float(u.base_command[2]):.2f}) → {u.ns} 만 {where} reset, cmd 0 "
                           f"({ARGS.reset_hold:.1f}s)", flush=True)
                     u.holder.hold_zero(now, ARGS.reset_hold)
-                    u.reset()
+                    u.reset(place)
                     continue
+                u.note_upright(float(pos[0]), float(pos[1]), yaw, float(grav[2]))
                 q = u.robot.get_joint_positions().astype(np.float32)[u.sim_to_pol]
                 qd = u.robot.get_joint_velocities().astype(np.float32)[u.sim_to_pol]
                 live.append((u, pos, quat, lin_b, ang_b, grav, yaw, q, qd))

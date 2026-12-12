@@ -411,3 +411,29 @@ class StandStillGate:
             step = (dt / self.sleep_s) if self.sleep_s > 0.0 else 1.0
             self.blend = max(0.0, self.blend - step)
         return self.blend
+
+
+# ---------------------------------------------------------------------------------------------
+# 넘어진 자리에서 다시 세우기 (--fall-reset inplace)
+# ---------------------------------------------------------------------------------------------
+INPLACE_STAND_Z = 0.40        # 발밑에서 가장 높은 바닥 + 이 높이에 몸통을 놓는다 (서 있는 높이 약 0.32~0.36 보다 조금 위)
+INPLACE_MAX_STEP = 0.20       # 발밑 바닥 높이 차이가 이보다 크면 세울 수 없는 자리 [m]
+INPLACE_TRAIL_STEP, INPLACE_TRAIL_LEN = 0.25, 12     # 되짚어 볼 지나온 자리: 0.25 m 간격, 최대 12 개 (약 3 m)
+
+
+def flat_heading(fwd_x, fwd_y, fallback):
+    """몸 앞 방향의 수평 성분 → yaw. 거의 수직으로 선 자세 (수평 성분 < 0.2) 면 fallback."""
+    return math.atan2(fwd_y, fwd_x) if math.hypot(fwd_x, fwd_y) >= 0.2 else float(fallback)
+
+
+def pick_stand_pose(fall_xy_yaw, trail, probe):
+    """다시 세울 자리: 넘어진 자리 → 최근 지나온 자리 (가까운 과거부터) 중 처음으로 비어 있는 곳.
+
+    probe(x, y, yaw) → (발밑 바닥 최저, 최고, 몸 자리에 다른 물체가 있는가)
+    반환: ((x, y, z, yaw), 몇 번째 후보) 또는 (None, -1) (모두 막힘 → 호출자가 시작 위치로)
+    """
+    for i, (x, y, yaw) in enumerate([tuple(fall_xy_yaw)] + [tuple(p) for p in reversed(list(trail))]):
+        lo, hi, blocked = probe(x, y, yaw)
+        if not blocked and hi - lo <= INPLACE_MAX_STEP:
+            return (float(x), float(y), float(hi) + INPLACE_STAND_Z, float(yaw)), i
+    return None, -1
