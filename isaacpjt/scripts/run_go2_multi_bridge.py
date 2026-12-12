@@ -648,6 +648,19 @@ sim_ref = {}           # main() 의 sim dict (obs_dump_step 이 check_done 을 �
 OBS_OVERRIDE = None
 
 
+def track_link_speed(u, now):
+    """--obs-dump: 물리 스텝마다 첫 로봇 링크의 최대 선 · 각 속도 (읽기만). 최대 속도 제한에 닿는지 보는 값."""
+    v = u.robot._articulation_view._physics_view.get_link_velocities()
+    v = np.asarray(v.numpy() if hasattr(v, "numpy") else v, dtype=float).reshape(-1, 6)
+    names = u.robot._articulation_view.body_names
+    peak = OBS_DUMP.setdefault("peak", {})
+    for key, part in (("linear_mps", v[:, :3]), ("angular_radps", v[:, 3:])):
+        s = np.linalg.norm(part, axis=1)
+        k = int(np.argmax(s))
+        if s[k] > peak.get(key, {"max": -1.0})["max"]:
+            peak[key] = {"max": round(float(s[k]), 3), "link": names[k], "t": round(now, 3)}
+
+
 def obs_dump_step(live0, obs0, act0, now):
     """--obs-dump: 첫 로봇의 관측 · 높이 · 관절각 기록, 끝나면 JSON 저장 후 종료 신호."""
     u, pos = live0[0], live0[1]
@@ -665,6 +678,7 @@ def obs_dump_step(live0, obs0, act0, now):
                     "friction": FRICTION,
                     "stand_gate": ARGS.stand_gate, "override": ARGS.obs_override,
                     "control_loop": ARGS.control_loop, "match": MATCH, "ground_plane": ARGS.ground_plane, "policy": ARGS.policy, "falls": u.falls,
+                    "peak_link_speed": OBS_DUMP.get("peak"),
                     "series_cols": ["t", "base_height"] + POLICY_JOINT_ORDER + ["yaw", "falls"], "series": OBS_DUMP["series"]})
         with open(os.path.expanduser(ARGS.obs_dump), "w", encoding="utf-8") as fh:
             json.dump(out, fh)
@@ -983,6 +997,15 @@ def main():
         rep["asset"], rep["match"], rep["actuator"] = go2_usd, MATCH, ARGS.actuator
         rep["runtime"] = physx_match.runtime_report(u.robot._articulation_view, u.robot.dof_names)
         bad = physx_match.check_applied(rep, MATCH, get)
+        x, y = float(u.spawn_pos[0]), float(u.spawn_pos[1])
+        rep["floor_prims"] = friction_utils.floor_prims_below(      # 실제로 로봇 아래에 있는 바닥 (PhysX 레이캐스트)
+            scene_query, [(x + dx, y + dy, 0.8) for dx, dy in ((0, 0), (0.5, 0), (-0.5, 0), (0, 0.3), (0, -0.3))],
+            skip_prefixes=("/World/Go2_",))
+        rep["floor_types"] = [str(stage.GetPrimAtPath(p).GetTypeName()) for p in rep["floor_prims"]]
+        rep["ground_plane"] = ARGS.ground_plane
+        if ARGS.ground_plane and rep["floor_prims"] != ["/World/FlatGround"]:
+            bad.append(f"ground_plane: 바닥이 {rep['floor_prims']}")
+        print(f"[Match] 로봇 아래 바닥: {rep['floor_prims']} {rep['floor_types']}", flush=True)
         rep["not_applied"] = bad
         print(f"[Match] 적용 확인: {'모두 맞음' if not bad else bad}, 링크 {rep['links']} 개, 총 질량 "
               f"{rep['runtime'].get('total_mass')} kg", flush=True)
@@ -1227,7 +1250,40 @@ def main():
                 ros.publish_clock(sim["time"])
             sim["policy_step"] += 1
 
+    def probe_max_velocity():
+        """측정이 끝난 뒤: 몸통을 공중에서 200 rad/s 로 돌려 한 스텝 뒤 속도를 읽는다 → PhysX 가 실제로 쓰는 최대 각속도."""
+        u, rep = units[0], {}
+        sim["probe"] = True                    # 우리 제어 콜백은 멈춘다
+        try:
+            u.robot.set_world_pose(position=np.array([*u.spawn_pos[:2], 3.0], dtype=np.float32), orientation=u.spawn_quat)
+            u.robot.set_joint_positions(u.default_pos_sim)
+            u.robot.set_joint_velocities(np.zeros(12, dtype=np.float32))
+            u.robot.set_linear_velocity(np.zeros(3, dtype=np.float32))
+            u.robot.set_angular_velocity(np.array([0.0, 0.0, 200.0], dtype=np.float32))
+            world.step(render=False)
+            got = float(np.linalg.norm(u.robot.get_angular_velocity()))
+            lim = [math.radians(float(v)) for v in
+                   physx_match.usd_report(stage, u.prim, scene_path)["body"]["maxAngularVelocity"]["values"]]
+            rep = {"set_radps": 200.0, "after_step_radps": round(got, 3), "usd_limit_radps": [round(v, 3) for v in lim]}
+        except Exception as exc:  # noqa: BLE001
+            rep = {"error": str(exc)}
+        print(f"[Match] 최대 각속도 시험: {rep}", flush=True)
+        path = os.path.expanduser(ARGS.physx_report)
+        with open(path, encoding="utf-8") as fh:
+            full = json.load(fh)
+        full["max_velocity_probe"] = rep
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(full, fh, indent=1, ensure_ascii=False)
+
     def on_physics_step(step_size):            # 물리 스텝 직전 (200 Hz)
+        if sim.get("probe"):
+            return
+        if ARGS.obs_dump and not sim["first"] and "error" not in OBS_DUMP.get("peak", {}):
+            try:
+                track_link_speed(units[0], sim["time"])
+            except Exception as exc:  # noqa: BLE001  (점검용 값이라 측정은 계속)
+                OBS_DUMP["peak"] = {"error": str(exc)}
+                print(f"[Match] 링크 속도를 읽지 못함: {exc}", flush=True)
         t_cb0 = pc()
         if post_loop:
             if start_if_first():               # 맨 처음 (또는 world.reset 뒤): 초기 상태로 첫 행동
@@ -1247,6 +1303,8 @@ def main():
             px["cb_in"] += dt_cb
 
     def on_physics_done(step_size):            # 물리 스텝 직후 (--control-loop post 만)
+        if sim.get("probe"):
+            return
         if sim["first"]:
             return
         t_cb0 = pc()
@@ -1399,6 +1457,8 @@ def main():
                     time.sleep(ahead)
                 elif ahead < -0.2:
                     rt_base, rt_frames = time.monotonic(), 0
+        if sim.get("check_done") and ARGS.obs_dump and ARGS.physx_report:
+            probe_max_velocity()
     except KeyboardInterrupt:
         pass
     finally:

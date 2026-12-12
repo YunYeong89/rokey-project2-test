@@ -48,7 +48,7 @@ COMBOS = {
     "R1": (_R1, "a + b, c, d, e2, e5, e6, e8, e9"),
     "R2": ([k for k in _R1 if k != "d"], "R1 - d (DCMotor 끔)"),
     "R3": ([k for k in _R1 if k != "c"], "R1 - c (물리 직전 관측)"),
-    "R4": (_R1 + ["plane"], "R1 + 평평한 ground plane"),
+    "R4": (_R1 + ["plane"], "R1 + 평평한 ground plane"),    # 병원 바닥도 원래 같은 무한 평면이라 R1 과 같게 나오는 것이 정상
     "R5": (_R1 + ["e7r"], "R1 + e7 을 1000 rad/s 로 해석"),
     "R5b": (_R1 + ["e7"], "R1 + e7 학습 값 그대로 (1000 deg/s)"),
 }
@@ -124,8 +124,10 @@ def metrics(d):
 
 
 def busy():
-    return subprocess.run(["pgrep", "-af", f"^{HOME}/isaacsim/kit/python/bin/python3|^{HOME}/il/bin/python"],
-                          capture_output=True, text=True).stdout.strip()
+    """다른 Isaac · 학습 프로세스 (GPU 를 쓰는 것). 그래프만 보는 tensorboard 는 뺀다."""
+    out = subprocess.run(["pgrep", "-af", f"^{HOME}/isaacsim/kit/python/bin/python3|^{HOME}/il/bin/python"],
+                         capture_output=True, text=True).stdout
+    return "\n".join(line for line in out.splitlines() if "/tensorboard" not in line).strip()
 
 
 def run(key, opts, out, args):
@@ -245,6 +247,18 @@ def summarize_combos(recs, out, show=False):
         L.append(f"| {r['combo']} | {r['policy']} | {r['desc']} | {m['calf_std']:.3f} / {m['calf_std_max']:.3f} | "
                  f"{m['height']:.3f} / {m['height_min']:.3f} | {m['yaw_end']:+.1f} / {m['yaw_max']:.1f} | {m['falls']} | {mass} | "
                  f"{'합격' if not bad else '불합격 (' + ', '.join(bad) + ')'} |")
+    L += ["", "적용 확인 (실행 중 PhysX 에서 읽음):", "",
+          "| 조합 | 정책 | 로봇 아래 바닥 | 측정 중 최대 링크 각속도 [rad/s] | 최대 각속도 시험 (200 rad/s 로 돌린 한 스텝 뒤) |", "|---|---|---|---|---|"]
+    for key, r in sorted(recs.items()):
+        js, rp = os.path.join(out, f"{key}.json"), os.path.join(out, f"physx_{key}.json")
+        if not (r["ok"] and os.path.exists(js) and os.path.exists(rp)):
+            continue
+        with open(js, encoding="utf-8") as fh:
+            pk = (json.load(fh).get("peak_link_speed") or {}).get("angular_radps", {})
+        with open(rp, encoding="utf-8") as fh:
+            rep = json.load(fh)
+        L.append(f"| {r['combo']} | {r['policy']} | {', '.join(rep.get('floor_prims', ['-']))} | "
+                 f"{pk.get('max', '-')} ({pk.get('link', '-')}) | {rep.get('max_velocity_probe', {}).get('after_step_radps', '-')} |")
     L += ["", "정책 파일:"] + [f"- {p}: `{path}` (sha256 `{h}`)" for p, path, h in
                               sorted({(r["policy"], r["path"], r["sha256"]) for r in recs.values()})]
     L += ["", "기준 (Isaac Lab, HF 정책, 10 s): 종아리 std 0.027, 몸 높이 0.310 m.", ""]
