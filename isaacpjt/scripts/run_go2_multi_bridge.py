@@ -162,11 +162,13 @@ def parse_args():
     ap.add_argument("--control-loop", choices=("pre", "post"), default="pre",
                     help="pre (기본, 이전 동작): 물리 스텝 직전 콜백에서 4 스텝마다 관측 · 정책."
                          " post: 물리 200 Hz 업데이트가 끝난 직후 이벤트에서 4 스텝마다 그 상태로 관측 · 정책 (Isaac Lab step() 순서)")
+    ap.add_argument("--ground-plane", action="store_true",
+                    help="점검: 병원 · 재난 장면을 이 실행에서만 끄고 z = --floor-z 에 평평한 무한 평면 바닥을 놓는다 (학습 평지와 비슷하게)")
     ap.add_argument("--no-ros", action="store_true",
                     help="측정용: ROS 노드를 만들지 않는다 (발행 · 구독 없음, cmd 는 항상 0). 같은 네트워크의 다른 로봇과 섞일 일이 없다")
     ap.add_argument("--match-train", default="",
                     help="(e) 물리 설정을 학습 env.yaml 값으로: all 또는 쉼표 목록 ccd, ext_forces, bounce, cylinder, damping,"
-                         " depenetration, max_velocity, solver, asset (physx_match.py). 실행 중인 stage 에만 적용")
+                         " depenetration, max_velocity, solver, asset (비교용 max_velocity_rad) (physx_match.py). 실행 중인 stage 에만 적용")
     ap.add_argument("--physx-report", default="",
                     help="점검: 장면 · 링크 · 관절에 실제로 적용된 물리 값을 이 JSON 에 저장")
     ap.add_argument("--asset", choices=("urdf", "isaaclab", "train"), default="urdf",
@@ -662,7 +664,7 @@ def obs_dump_step(live0, obs0, act0, now):
         out.update({"source": "bridge", "asset": ARGS.asset, "actuator": ARGS.actuator,
                     "friction": FRICTION,
                     "stand_gate": ARGS.stand_gate, "override": ARGS.obs_override,
-                    "control_loop": ARGS.control_loop, "match": MATCH, "falls": u.falls,
+                    "control_loop": ARGS.control_loop, "match": MATCH, "ground_plane": ARGS.ground_plane, "policy": ARGS.policy, "falls": u.falls,
                     "series_cols": ["t", "base_height"] + POLICY_JOINT_ORDER + ["yaw", "falls"], "series": OBS_DUMP["series"]})
         with open(os.path.expanduser(ARGS.obs_dump), "w", encoding="utf-8") as fh:
             json.dump(out, fh)
@@ -718,6 +720,22 @@ def clear_spawn_debris(stage, spawn_xy, cam_xy):
         stage.RemovePrim(rp)
         removed.append(str(rp))
     return removed
+
+
+def use_ground_plane(stage):
+    """병원 · 재난 prim 을 끄고 (파일에는 저장하지 않음) 충돌 평면 하나를 놓는다. 마찰 material 은 묶지 않는다 (병원 바닥과 같은 조건)."""
+    off = []
+    for path in ("/World/Hospital", "/World/Disaster"):
+        prim = stage.GetPrimAtPath(path)
+        if prim:
+            prim.SetActive(False)
+            off.append(path)
+    left = [str(p.GetPath()) for p in stage.Traverse() if p.HasAPI(UsdPhysics.CollisionAPI)]
+    plane = UsdGeom.Plane.Define(stage, "/World/FlatGround")
+    plane.CreateAxisAttr("Z")
+    plane.AddTranslateOp().Set(Gf.Vec3d(0.0, 0.0, float(ARGS.floor_z)))
+    UsdPhysics.CollisionAPI.Apply(plane.GetPrim())
+    print(f"[Multi] --ground-plane: {off} 끔, 평면 바닥 z = {ARGS.floor_z}. 남은 다른 충돌체 {len(left)} 개 {left[:5]}", flush=True)
 
 
 def cam_pose(pos, yaw):
@@ -871,6 +889,9 @@ def main():
         print(f"[Multi] --clear-debris all: 잔해 · 넘어진 소품 {len(removed)}개 모두 제거 (경로 추종 시험용)", flush=True)
     else:
         print(f"[Multi] spawn 주변 잔해 제거 {len(removed)}개: {removed}", flush=True)
+
+    if ARGS.ground_plane:
+        use_ground_plane(stage)
 
     rendering_dt = 1.0 / 50.0
     physics_dt = 1.0 / 200.0

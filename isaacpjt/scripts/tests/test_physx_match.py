@@ -59,3 +59,17 @@ def test_missing_robot_raises():
     UsdGeom.Xform.Define(st, "/World/Empty")
     with pytest.raises(RuntimeError):
         pm.apply_robot(st, "/World/Empty", ["damping"])
+
+
+def test_max_velocity_units():
+    """학습 값은 1000 deg/s 그대로, _rad 는 1000 rad/s 를 deg/s 로 바꾼 값 (비교용, all 에는 없음)."""
+    import math
+    assert dict(pm.BODY_ATTRS["max_velocity"])["maxAngularVelocity"] == 1000.0
+    assert dict(pm.BODY_ATTRS["max_velocity_rad"])["maxAngularVelocity"] == pytest.approx(math.degrees(1000.0), rel=1e-6)
+    assert "max_velocity_rad" not in pm.parse_items("all")
+    with pytest.raises(ValueError):
+        pm.parse_items("max_velocity,max_velocity_rad")
+    st = _stage()
+    pm.apply_scene(st, "/physicsScene", ["max_velocity_rad"])
+    pm.apply_robot(st, "/World/Go2", ["max_velocity_rad"])
+    assert pm.check_applied(pm.usd_report(st, "/World/Go2", "/physicsScene"), ["max_velocity_rad"]) == []

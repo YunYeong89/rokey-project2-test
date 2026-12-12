@@ -20,6 +20,8 @@ ITEMS = {
     "solver": "articulation 솔버 반복 4/0",
     "asset": "학습 로봇 USD (링크 19 개, 로터 · 질량 0 링크 없음)",
 }
+# 'all' 에 들지 않는 비교용 항목
+EXTRA_ITEMS = {"max_velocity_rad": "링크 최대 각속도를 1000 rad/s 로 해석 (57295.8 deg/s)"}
 SCENE_ATTRS = {                    # 항목 → (physxScene 속성, 값)
     "ccd": (("enableCCD", False),),
     "ext_forces": (("enableExternalForcesEveryIteration", True),),
@@ -28,7 +30,13 @@ SCENE_ATTRS = {                    # 항목 → (physxScene 속성, 값)
 BODY_ATTRS = {                     # 항목 → (physxRigidBody 속성, 값)
     "damping": (("linearDamping", 0.0), ("angularDamping", 0.0)),
     "depenetration": (("maxDepenetrationVelocity", 1.0),),
+    # 단위 확인 (2026-12-12): physxRigidBody:maxAngularVelocity 는 deg/s (PhysxSchema generatedSchema.usda 107.3 · 110.3,
+    # 기본 5729.58 = 100 rad/s). Isaac Lab RigidBodyPropertiesCfg.max_angular_velocity 도 "(in deg/s)" 이고
+    # apply_namespaced_schemas 가 변환 없이 그대로 쓴다 (변환하는 것은 관절 max_joint_velocity 뿐).
+    # → 학습의 실제 값 = 1000 deg/s = 17.45 rad/s. 아래 값이 학습과 같다 (단위 오류 아님).
     "max_velocity": (("maxLinearVelocity", 1000.0), ("maxAngularVelocity", 1000.0)),
+    # 1000 을 rad/s 로 보았을 때의 값. 학습과는 다르다 (단위 가설 비교용).
+    "max_velocity_rad": (("maxLinearVelocity", 1000.0), ("maxAngularVelocity", 57295.78125)),
 }
 CARB = {"cylinder": (("/physics/collisionCylinderCustomGeometry", False), ("/physics/collisionConeCustomGeometry", False))}
 CARB_REPORT = ("/physics/collisionCylinderCustomGeometry", "/physics/collisionConeCustomGeometry",
@@ -40,10 +48,12 @@ def parse_items(text):
     want = [t.strip() for t in (text or "").split(",") if t.strip()]
     if want == ["all"]:
         return list(ITEMS)
-    bad = [t for t in want if t not in ITEMS]
+    bad = [t for t in want if t not in ITEMS and t not in EXTRA_ITEMS]
     if bad:
         raise ValueError(f"--match-train 에 없는 항목 {bad} (가능: all, {', '.join(ITEMS)})")
-    return [k for k in ITEMS if k in want]
+    if "max_velocity" in want and "max_velocity_rad" in want:
+        raise ValueError("max_velocity 와 max_velocity_rad 는 함께 쓸 수 없습니다")
+    return [k for k in (*ITEMS, *EXTRA_ITEMS) if k in want]
 
 
 def robot_bodies(stage, root):

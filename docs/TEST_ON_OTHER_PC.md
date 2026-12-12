@@ -106,6 +106,26 @@ isaacpjt/scripts/run_multi_bridge.sh --no-fire --no-ros --robots 1 --spawns "-4.
   --match-train-friction --control-loop post --actuator dcmotor
 ```
 
+## 4-1. 지정 조합 R1 ~ R5 (2026-12-12 추가)
+
+```bash
+cd ~/ares-bridge-test && git pull
+python3 isaacpjt/scripts/check/stand_check.py --combo R1,R2,R3,R4,R5,R5b --out ~/ares_bridge_test_results
+```
+
+| 조합 | 켠 항목 |
+|---|---|
+| R1 | a + b, c, d, e2, e5, e6, e8, e9 |
+| R2 | R1 - d |
+| R3 | R1 - c |
+| R4 | R1 + 병원 대신 평평한 ground plane (`--ground-plane`) |
+| R5 | R1 + e7 을 1000 **rad/s** 로 해석 (57295.8 deg/s) |
+| R5b | R1 + e7 **학습 값 그대로** (1000 deg/s = 17.5 rad/s) |
+
+- 결과 표: `~/ares_bridge_test_results/RESULT_COMBO.md` (하나 끝날 때마다 갱신). 정책은 기본 HF (`rough_2026/policy.pt`) 입니다.
+- 직접 만든 조합: `--combo "my1=b+d+e2+e9"` (a 는 항상 켜짐. 이름: b c d e1~e9 e7r plane).
+- e7 단위: Isaac Lab · PhysX 모두 deg/s 이고 학습도 1000 deg/s 를 그대로 썼습니다. 단위 오류가 아니라서 R5 · R5b 로 둘 다 잽니다.
+
 ## 5. 결과 기록
 
 표는 자동으로 만들어집니다: `~/ares_bridge_test_results/RESULT.md` (표만 다시: 같은 명령에 `--summarize`).
