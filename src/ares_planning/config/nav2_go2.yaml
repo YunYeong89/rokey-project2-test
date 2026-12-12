@@ -1,4 +1,4 @@
-# Go2 한 대용 Nav2 (launch/nav2_go2.launch.py 가 네임스페이스를 붙인다. {ns} 는 launch 가 로봇 이름으로 바꾼다)
+# Go2 용 Nav2 (launch/nav2_go2.launch.py 가 로봇마다 네임스페이스를 붙이고 {ns}, {min_radius}, {bt_xml} 을 채운다)
 # 브리지: --cmd-smooth skip-arc --cmd-min-vx 0.43  → Nav2 도 0.43 m/s 로만 걷고, 감속 · 제자리 회전 · 후진을 쓰지 않는다.
 bt_navigator:
   ros__parameters:
@@ -60,7 +60,7 @@ planner_server:
     GridBased:
       plugin: "nav2_smac_planner::SmacPlannerHybrid"
       motion_model_for_search: "DUBIN"     # 앞으로만, 정해진 반경보다 급하게 꺾지 않음
-      minimum_turning_radius: 0.80         # 브리지 0.43 m/s / 0.55 rad/s = 0.78 m
+      minimum_turning_radius: {min_radius} # launch 인자: 브리지 0.43 / 0.55 rad/s → 0.8, 0.43 / 1.0 rad/s → 0.5
       tolerance: 0.30
       allow_unknown: true
       max_iterations: 1000000

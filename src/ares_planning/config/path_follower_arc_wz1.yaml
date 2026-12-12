@@ -1,0 +1,6 @@
+# path_follower 파라미터 덮어쓰기: 브리지 --cmd-smooth skip-arc --cmd-min-vx 0.43 --cmd-max-wz 1.0 와 함께 (회전 반경 약 0.41 m).
+/**:
+  ros__parameters:
+    min_vx: 0.43                 # 목표 앞 감속 하한 [m/s]
+    max_wz: 1.0                  # 최대 회전 속도 [rad/s]
+    rotate_in_place_deg: 120.0   # 방향 차이가 이보다 크면 제자리 회전 명령. 브리지 skip-arc 가 걷는 회전으로 바꾼다
