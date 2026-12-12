@@ -162,9 +162,14 @@ def parse_args():
     ap.add_argument("--control-loop", choices=("pre", "post"), default="pre",
                     help="pre (기본, 이전 동작): 물리 스텝 직전 콜백에서 4 스텝마다 관측 · 정책."
                          " post: 물리 200 Hz 업데이트가 끝난 직후 이벤트에서 4 스텝마다 그 상태로 관측 · 정책 (Isaac Lab step() 순서)")
-    ap.add_argument("--asset", choices=("urdf", "isaaclab"), default="urdf",
+    ap.add_argument("--match-train", default="",
+                    help="(e) 물리 설정을 학습 env.yaml 값으로: all 또는 쉼표 목록 ccd, ext_forces, bounce, cylinder, damping,"
+                         " depenetration, max_velocity, solver, asset (physx_match.py). 실행 중인 stage 에만 적용")
+    ap.add_argument("--physx-report", default="",
+                    help="점검: 장면 · 링크 · 관절에 실제로 적용된 물리 값을 이 JSON 에 저장")
+    ap.add_argument("--asset", choices=("urdf", "isaaclab", "train"), default="urdf",
                     help="urdf: isaacpjt/assets/go2/go2_from_urdf.usd (기본). isaaclab: Isaac Sim 5.1 에셋 "
-                         "Isaac/Robots/Unitree/Go2/go2.usd (Isaac Lab UNITREE_GO2_CFG 가 쓰는 것과 같은 로봇)")
+                         "Isaac/Robots/Unitree/Go2/go2.usd. train: 학습 env.yaml 의 usd_path (Isaac 6.1 IsaacLab/Robots/…/go2.usd)")
     ap.add_argument("--torch-threads", type=int, default=2,
                     help="torch CPU 스레드 수 (기본 2, 0 = torch 기본값 = 코어 수). 입력이 (N, 235) 로 작아서 스레드가 많으면"
                          " Kit · Flow 와 CPU 를 다퉈 오히려 느려진다 (불 + 창: 24 스레드 10.9 ms → 2 스레드 0.3 ms)")
@@ -223,6 +228,16 @@ from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics  # noqa: E402
 
 import friction_utils  # noqa: E402  (pxr 가 필요해서 SimulationApp 뒤)
+import physx_match  # noqa: E402
+
+try:
+    MATCH = physx_match.parse_items(ARGS.match_train)
+except ValueError as e:
+    print(f"[Multi] 인자 오류: {e}", flush=True)
+    simulation_app.close()
+    raise SystemExit(2)
+if "asset" in MATCH:
+    ARGS.asset = "train"
 
 enable_extension("isaacsim.ros2.bridge")
 simulation_app.update()
@@ -238,6 +253,8 @@ from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster  # noqa: E4
 
 ISAACPJT_DIR = Path(__file__).resolve().parent.parent
 HOSPITAL_USD = str(ISAACPJT_DIR / "scenes" / "hospital_fire_disaster.usd")
+GO2_TRAIN_USD = ("https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.1/Isaac/IsaacLab/"
+                 "Robots/Unitree/Go2/go2.usd")          # 학습 env.yaml scene.robot.spawn.usd_path
 GO2_URDF_USD = str(ISAACPJT_DIR / "assets" / "go2" / "go2_from_urdf.usd")
 POLICY_PATH = ISAACPJT_DIR / "policies" / "go2" / "rough_2026" / "policy.pt"
 
@@ -621,7 +638,7 @@ def obs_dump_step(live0, obs0, act0, now):
         out.update({"source": "bridge", "asset": ARGS.asset, "actuator": ARGS.actuator,
                     "friction": FRICTION,
                     "stand_gate": ARGS.stand_gate, "override": ARGS.obs_override,
-                    "control_loop": ARGS.control_loop, "falls": u.falls,
+                    "control_loop": ARGS.control_loop, "match": MATCH, "falls": u.falls,
                     "series_cols": ["t", "base_height"] + POLICY_JOINT_ORDER + ["yaw", "falls"], "series": OBS_DUMP["series"]})
         with open(os.path.expanduser(ARGS.obs_dump), "w", encoding="utf-8") as fh:
             json.dump(out, fh)
@@ -842,6 +859,8 @@ def main():
         if not root:
             raise SystemExit("Isaac Sim 에셋 서버 (get_assets_root_path) 를 찾지 못했습니다")
         go2_usd = f"{root}/Isaac/Robots/Unitree/Go2/go2.usd"
+    elif ARGS.asset == "train":
+        go2_usd = GO2_TRAIN_USD
     else:
         go2_usd = GO2_URDF_USD
     print(f"[Multi] 걸음 설정: asset={ARGS.asset} ({go2_usd}) actuator={ARGS.actuator} "
@@ -872,6 +891,15 @@ def main():
                                                 foot_only=True, log=lambda m: print(m, flush=True))
     for u in units:
         print(f"[SelfCol] {u.ns} 적용 후: {friction_utils.self_collision_report(stage, u.prim)}", flush=True)
+    scene_path = world.get_physics_context().prim_path
+    if MATCH:                 # (e) 학습 물리 설정에 맞추기
+        physx_match.apply_scene(stage, scene_path, MATCH)
+        for it in MATCH:
+            for path, value in physx_match.CARB.get(it, ()):
+                carb.settings.get_settings().set(path, value)
+        for u in units:
+            physx_match.apply_robot(stage, u.prim, MATCH)
+        print(f"[Match] 학습 설정 적용: {MATCH}", flush=True)
     for u in units:           # 관절 솔버 반복 횟수 (점검: --solver-iters, 기본은 바꾸지 않음)
         set_solver_iters(stage, u)
     if ARGS.snap:
@@ -899,6 +927,23 @@ def main():
         names = u.bind(u.robot)
         print(f"[Multi] {u.prim} DOF: {names}", flush=True)
         print(f"[Multi] {u.prim} 힘 상한(PhysX): {[round(float(v), 2) for v in u.max_effort_sim]}", flush=True)
+
+    def physx_report():       # 첫 명령 · reset 뒤 (게인 · 힘 상한까지 들어간 상태) 의 실제 값
+        u = units[0]
+        rep = physx_match.usd_report(stage, u.prim, scene_path)
+        get = carb.settings.get_settings().get
+        rep["carb"] = {k: get(k) for k in physx_match.CARB_REPORT}
+        rep["physics_device"] = str(world.get_physics_context().device)
+        rep["physics_dt"] = world.get_physics_dt()
+        rep["asset"], rep["match"], rep["actuator"] = go2_usd, MATCH, ARGS.actuator
+        rep["runtime"] = physx_match.runtime_report(u.robot._articulation_view, u.robot.dof_names)
+        bad = physx_match.check_applied(rep, MATCH, get)
+        rep["not_applied"] = bad
+        print(f"[Match] 적용 확인: {'모두 맞음' if not bad else bad}, 링크 {rep['links']} 개, 총 질량 "
+              f"{rep['runtime'].get('total_mass')} kg", flush=True)
+        if ARGS.physx_report:
+            with open(os.path.expanduser(ARGS.physx_report), "w", encoding="utf-8") as fh:
+                json.dump(rep, fh, indent=1, ensure_ascii=False)
 
     policy_path = os.path.expanduser(ARGS.policy) if ARGS.policy else str(POLICY_PATH)
     policy = torch.jit.load(policy_path, map_location="cpu")
@@ -1251,6 +1296,8 @@ def main():
                 print(f"[Multi] 참고: 이 프레임 물리 스텝 {px['substeps']} 회 (기대 {decimation})", flush=True)
                 substep_warned = True
             render_frame += 1
+            if render_frame == 3 and (MATCH or ARGS.physx_report):
+                physx_report()
             t = pc()
             ros.spin(spin_n)
             perf.add("spin", (pc() - t) * 1000.0)

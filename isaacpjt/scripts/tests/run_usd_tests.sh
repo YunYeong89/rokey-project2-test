@@ -12,4 +12,4 @@ for m in pytest _pytest pluggy iniconfig packaging py.py; do
   [ -e "/usr/lib/python3/dist-packages/$m" ] && ln -sfn "/usr/lib/python3/dist-packages/$m" "$PT/$m"
 done
 export PYTHONPATH=$PYTHONPATH:$PT
-cd "$(dirname "$0")" && exec "$S/kit/python/bin/python3" -m pytest -q test_friction_utils.py "$@"
+cd "$(dirname "$0")" && exec "$S/kit/python/bin/python3" -m pytest -q test_friction_utils.py test_physx_match.py "$@"

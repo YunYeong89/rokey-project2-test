@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""정지 (cmd = 0) 측정: 브리지 수정 (a)~(d) 를 하나씩 더해 켜며 bare 장면에서 30 s 서 있게 하고 표로 남긴다.
+"""정지 (cmd = 0) 측정: 브리지 수정 (a)~(e) 를 하나씩 더해 켜며 bare 장면에서 30 s 서 있게 하고 표로 남긴다.
 
-  python3 isaacpjt/scripts/check/stand_check.py                       # 0, a, b, c, d 차례로 → ~/ares_logs/bridge_fix/RESULT.md
+  python3 isaacpjt/scripts/check/stand_check.py                       # 0, a ~ d, e1 ~ e9 차례로 → ~/ares_logs/bridge_fix/RESULT.md
   python3 isaacpjt/scripts/check/stand_check.py --steps c,d           # 일부만 (표는 있는 JSON 전부로 다시 만든다)
   python3 isaacpjt/scripts/check/stand_check.py --summarize           # 표만
 장면: --clear-debris bare (잔해 · 바닥 잔해 메시 제거, 병원 원래 바닥), 불 끔, headless, 로봇 한 대.
@@ -30,6 +30,13 @@ STEPS = [                                          # 앞 단계 옵션을 그대
     ("c", "(a)~(c) 물리 직후 관측 · 정책", ["--match-train-friction", "--control-loop", "post"]),
     ("d", "(a)~(d) DCMotor, PhysX 게인 0", ["--match-train-friction", "--control-loop", "post", "--actuator", "dcmotor"]),
 ]
+E_ITEMS = [                                        # physx_match.ITEMS 와 같은 순서, 하나씩 누적
+    ("ccd", "장면 CCD 끔"), ("ext_forces", "외력을 TGS 반복마다"), ("bounce", "bounce threshold 0.5"),
+    ("cylinder", "원기둥 충돌체 볼록 메시"), ("damping", "링크 감쇠 0"), ("depenetration", "침투 해소 속도 1.0"),
+    ("max_velocity", "링크 최대 속도 1000"), ("solver", "솔버 반복 4/0"), ("asset", "학습 로봇 USD"),
+]
+for _i, (_k, _name) in enumerate(E_ITEMS, 1):
+    STEPS.append((f"e{_i}", f"+ (e{_i}) {_name}", STEPS[4][2] + ["--match-train", ",".join(k for k, _ in E_ITEMS[:_i])]))
 STD_MAX, H_MIN, H_MAX, YAW_MAX_DEG, SKIP_S = 0.05, 0.30, 0.31, 5.0, 2.0
 
 
@@ -64,7 +71,8 @@ def run(key, opts, out, args):
     cmd = [RUN, "--headless", "--no-fire", "--robots", "1", "--spawns", args.spawn, "--clear-debris", "bare",
            "--lidar-robots", "none", "--no-realtime", "--spawn-poses-out", "", "--obs-dump", js, "--obs-dump-at", "5",
            "--obs-dump-until", str(args.seconds), "--trace", os.path.join(out, f"trace_{key}"),
-           "--perf-csv", os.path.join(out, f"perf_{key}.csv"), *opts]
+           "--perf-csv", os.path.join(out, f"perf_{key}.csv"),
+           "--physx-report", os.path.join(out, f"physx_{key}.json"), *opts]
     if args.policy:
         cmd += ["--policy", args.policy]
     print(f"[Stand] {key}: {' '.join(opts) or '(옵션 없음)'}", flush=True)
@@ -88,19 +96,27 @@ def run(key, opts, out, args):
 
 
 def summarize(out):
-    L = ["# 브리지 수정 (a)~(d) 정지 측정", "", f"갱신 {time.strftime('%Y-%m-%d %H:%M')}. " + __doc__.split("장면: ")[1].split("GPU 를")[0].strip(), "",
-         "| 단계 | 종아리 std (다리 평균 / 최대) | 종아리 평균 | 몸 높이 평균 / 최저 [m] | yaw 끝 / 최대 벗어남 [°] | 넘어짐 | 판정 |",
-         "|---|---|---|---|---|---|---|"]
+    L = ["# 브리지 수정 (a)~(e) 정지 측정", "", f"갱신 {time.strftime('%Y-%m-%d %H:%M')}. " + __doc__.split("장면: ")[1].split("GPU 를")[0].strip(), "",
+         "| 단계 | 종아리 std (다리 평균 / 최대) | 종아리 평균 | 몸 높이 평균 / 최저 [m] | yaw 끝 / 최대 벗어남 [°] | 넘어짐 | 총 질량 [kg] | 판정 |",
+         "|---|---|---|---|---|---|---|---|"]
     for key, name, _opts in STEPS:
         p = os.path.join(out, f"{key}.json")
         if not os.path.exists(p):
-            L.append(f"| {name} | - | - | - | - | - | 결과 없음 |")
+            L.append(f"| {name} | - | - | - | - | - | - | 결과 없음 |")
             continue
         with open(p, encoding="utf-8") as fh:
             m = metrics(json.load(fh))
         bad = [k for k, v in m["checks"].items() if not v]
+        mass = "-"
+        rp = os.path.join(out, f"physx_{key}.json")
+        if os.path.exists(rp):
+            with open(rp, encoding="utf-8") as fh:
+                rep = json.load(fh)
+            mass = rep["runtime"].get("total_mass", "-")
+            if rep["not_applied"]:
+                bad.append(f"설정 적용 안 됨 {rep['not_applied']}")
         L.append(f"| {name} | {m['calf_std']:.3f} / {m['calf_std_max']:.3f} | {m['calf_mean']:.2f} | "
-                 f"{m['height']:.3f} / {m['height_min']:.3f} | {m['yaw_end']:+.1f} / {m['yaw_max']:.1f} | {m['falls']} | "
+                 f"{m['height']:.3f} / {m['height_min']:.3f} | {m['yaw_end']:+.1f} / {m['yaw_max']:.1f} | {m['falls']} | {mass} | "
                  f"{'합격' if not bad else '불합격 (' + ', '.join(bad) + ')'} |")
     L += ["", "기준 (Isaac Lab, 2026-12-11 측정, 10 s): 종아리 std 0.027, 몸 높이 0.310 m.", ""]
     path = os.path.join(out, "RESULT.md")
