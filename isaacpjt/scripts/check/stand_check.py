@@ -8,7 +8,7 @@
 지표 (처음 2 s 는 착지라 제외): 종아리 std = 다리별 관절각 std 의 평균 (obs_check/REPORT.md 와 같은 정의),
       몸 높이 평균, yaw 변화 = 끝 - 시작 (펼친 각) 과 최대 벗어남, 넘어짐 횟수.
 합격: std ≤ 0.05, 높이 0.30~0.31 m (소수 둘째 자리 반올림), |yaw| 최대 벗어남 ≤ 5° ("거의 없음" 을 이 값으로 잡음), 넘어짐 0.
-GPU 를 쓰므로 학습 · 평가 · 다른 Isaac 이 돌고 있으면 시작하지 않는다. ROS_DOMAIN_ID 77 (다른 로봇과 섞이지 않게).
+GPU 를 쓰므로 학습 · 평가 · 다른 Isaac 이 돌고 있으면 시작하지 않는다. ROS 는 쓰지 않는다 (--no-ros).
 """
 import argparse
 import json
@@ -68,7 +68,7 @@ def run(key, opts, out, args):
     js = os.path.join(out, f"{key}.json")
     if os.path.exists(js):
         os.replace(js, js + ".old")
-    cmd = [RUN, "--headless", "--no-fire", "--robots", "1", "--spawns", args.spawn, "--clear-debris", "bare",
+    cmd = [RUN, "--headless", "--no-fire", "--no-ros", "--robots", "1", "--spawns", args.spawn, "--clear-debris", "bare",
            "--lidar-robots", "none", "--no-realtime", "--spawn-poses-out", "", "--obs-dump", js, "--obs-dump-at", "5",
            "--obs-dump-until", str(args.seconds), "--trace", os.path.join(out, f"trace_{key}"),
            "--perf-csv", os.path.join(out, f"perf_{key}.csv"),

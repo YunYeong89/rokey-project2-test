@@ -162,6 +162,8 @@ def parse_args():
     ap.add_argument("--control-loop", choices=("pre", "post"), default="pre",
                     help="pre (기본, 이전 동작): 물리 스텝 직전 콜백에서 4 스텝마다 관측 · 정책."
                          " post: 물리 200 Hz 업데이트가 끝난 직후 이벤트에서 4 스텝마다 그 상태로 관측 · 정책 (Isaac Lab step() 순서)")
+    ap.add_argument("--no-ros", action="store_true",
+                    help="측정용: ROS 노드를 만들지 않는다 (발행 · 구독 없음, cmd 는 항상 0). 같은 네트워크의 다른 로봇과 섞일 일이 없다")
     ap.add_argument("--match-train", default="",
                     help="(e) 물리 설정을 학습 env.yaml 값으로: all 또는 쉼표 목록 ccd, ext_forces, bounce, cylinder, damping,"
                          " depenetration, max_velocity, solver, asset (physx_match.py). 실행 중인 stage 에만 적용")
@@ -600,6 +602,28 @@ class MultiRosIO:
             rclpy.try_shutdown()
 
 
+class NullRosIO:
+    """--no-ros: MultiRosIO 자리를 채우기만 한다 (rclpy.init 을 부르지 않으므로 네트워크를 쓰지 않음)."""
+
+    def __init__(self):
+        print("[ROS] --no-ros: ROS 노드 없음 (cmd 0)", flush=True)
+
+    def publish_clock(self, t):
+        pass
+
+    def publish_scan(self, u, t, ranges):
+        pass
+
+    def publish(self, items, t):
+        pass
+
+    def spin(self, max_callbacks):
+        pass
+
+    def close(self):
+        pass
+
+
 OBS_SLICES = {"lin_vel": slice(0, 3), "ang_vel": slice(3, 6), "gravity": slice(6, 9), "command": slice(9, 12),
               "joint_pos": slice(12, 24), "joint_vel": slice(24, 36), "last_action": slice(36, 48),
               "height_scan": slice(48, 235)}
@@ -984,7 +1008,7 @@ def main():
     sim = {"time": 0.0, "physics_step": 0, "policy_step": 0, "first": True}
     globals()["sim_ref"] = sim
     globals()["OBS_OVERRIDE"] = load_obs_override(ARGS.obs_override)
-    ros = MultiRosIO(units, mode, lambda: sim["time"])
+    ros = NullRosIO() if ARGS.no_ros else MultiRosIO(units, mode, lambda: sim["time"])
     lidar_units = [u for u in units if u.lidar]
     lidar_sched = LidarSchedule(len(lidar_units), step_hz=1.0 / rendering_dt, rate_hz=ARGS.lidar_rate)
     lidar_slot = {u.idx: k for k, u in enumerate(lidar_units)}
