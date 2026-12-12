@@ -130,3 +130,16 @@ def test_slip_meter_tags_and_contact_tag():
     assert s["on_debris_slip_per_foot_m"] == pytest.approx(0.2)
     assert s["on_terrain_slip_per_foot_m"] == pytest.approx(0.1)
     assert s["on_debris_slip_speed_mps"] == pytest.approx(20.0)
+
+
+@pytest.mark.parametrize("friction,match,expect", [(None, True, (0.8, 0.6)), (None, False, (1.0, 1.0)), (0.5, False, (0.5, 0.5))])
+def test_resolved_friction_reaches_feet_only(friction, match, expect):
+    """--match-train-friction 이 --friction 기본값에 가려지지 않고 발 material 까지 간다 (elif 버그)."""
+    from go2_multi_core import resolve_friction
+    st = _robot_stage()
+    fr = resolve_friction(friction, match)
+    fu.apply_train_friction(st, "/World/Go2", static=fr["static"], dynamic=fr["dynamic"],
+                            material_path="/World/M", foot_only=True, log=lambda s: None)
+    foot = fu.material_info(st.GetPrimAtPath("/World/Go2/FL_foot/collisions"))
+    assert (foot["static"], foot["dynamic"]) == (pytest.approx(expect[0]), pytest.approx(expect[1]))
+    assert fu.material_info(st.GetPrimAtPath("/World/Go2/FL_calf/collisions"))["path"] == fu.PHYSX_DEFAULT["path"]

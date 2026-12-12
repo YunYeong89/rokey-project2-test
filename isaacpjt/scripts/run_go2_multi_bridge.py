@@ -67,10 +67,10 @@ from go2_bridge_core import CMD_LIMIT, CMD_TIMEOUT_S, CmdVelHolder, TraceWriter 
 from go2_multi_core import (  # noqa: E402
     BASE_NOMINAL_HEIGHT, DEFAULT_BASE_FRAME, DEFAULT_NAMES, DEFAULT_ODOM_FRAME, DEFAULT_SPAWNS,
     LIDAR_DEFAULT_HEIGHT, LIDAR_RANGE_MAX, LIDAR_RANGE_MIN, LIDAR_RATE_HZ, FollowCamSmoother, LidarSchedule,
-    PerfLog, StandStillGate, default_perf_path, default_trace_dir, finish_range, format_perf, frame_name,
-    is_own_body, lidar_angles, min_spawn_gap, parse_names, parse_res, parse_spawns, robot_prim, sim_stamp,
+    PerfLog, StandStillGate, control_loop_due, default_perf_path, default_trace_dir, finish_range, format_perf, frame_name,
+    is_own_body, lidar_angles, min_spawn_gap, parse_names, parse_res, parse_spawns, resolve_friction, robot_prim, sim_stamp,
     spawn_poses_yaml, ORIGINAL_EFFORT, TRAIN_DAMPING, TRAIN_EFFORT_LIMIT, TRAIN_SATURATION_EFFORT,
-    TRAIN_STIFFNESS, TRAIN_VELOCITY_LIMIT, dc_motor_effort, per_joint)
+    TRAIN_STIFFNESS, TRAIN_VELOCITY_LIMIT, DEFAULT_FOOT_FRICTION, dc_motor_effort, per_joint)
 
 
 def parse_args():
@@ -121,13 +121,16 @@ def parse_args():
                          " 10 s → 명령 0 60 s) 를 돌리고 지표 (isaacpjt/isaaclab_check/gait_metrics.py) 를 이 디렉터리에 저장한 뒤 끝낸다")
     ap.add_argument("--check-label", default="", help="--policy-check 결과 이름 (기본: actuator · 마찰 조합)")
     ap.add_argument("--match-train-friction", action="store_true",
-                    help="로봇 충돌체 전체에 정지 0.8 / 운동 0.6, friction combine max 인 physics material 을"
+                    help="발 충돌체에 정지 0.8 / 운동 0.6, friction combine max 인 physics material 을"
                          " purpose physics 로 묶는다 (학습 때 로봇 마찰). 바닥은 건드리지 않는다 →"
-                         " 발-바닥 마찰 = max(로봇, 바닥) ≥ 0.8/0.6")
-    ap.add_argument("--friction", type=float, default=1.0,
-                    help="로봇 충돌체 전체에 적용할 정지/운동 마찰 계수 (기본 1.0, combine max). 0 이하이면 적용 안 함")
-    ap.add_argument("--no-stand-still", action="store_true",
-                    help="정지 명령(cmd=0) 시 기본 자세로 고정하는 StandStillGate 를 끈다")
+                         " 발-바닥 마찰 = max(로봇, 바닥) ≥ 0.8/0.6. --friction 과 함께 쓸 수 없다")
+    ap.add_argument("--friction", type=float, default=None,
+                    help=f"발 충돌체에 적용할 정지 = 운동 마찰 계수 (combine max). 두 마찰 옵션이 모두 없으면"
+                         f" {DEFAULT_FOOT_FRICTION}, 0 이하이면 적용 안 함 (USD 원래 값)")
+    ap.add_argument("--stand-gate", action="store_true",
+                    help="이전 동작: 정지 명령 (cmd=0) 이면 정책 출력을 0 으로 줄여 기본 관절각에 고정 (StandStillGate)."
+                         " 기본은 끔 = 학습과 같이 정지 중에도 정책이 그대로 걷기 출력을 낸다")
+    ap.add_argument("--no-stand-still", action="store_true", help=argparse.SUPPRESS)   # 옛 옵션: 이제 기본이라 무시
     ap.add_argument("--clear-debris", choices=("spawn", "all", "bare"), default="spawn",
                     help="spawn (기본): spawn 주변 1.55 m 잔해만 치운다. all: 무너진 잔해 · 넘어진 소품 · 콘크리트 덩어리를 모두 치운다"
                          " (경로 추종만 시험할 때. 지도에 없는 I빔 · 슬래브에 막히지 않게)."
@@ -156,6 +159,9 @@ def parse_args():
                     help="pd (기본): PhysX 관절 드라이브 (kp 25, kd 0.5, 원래 스크립트 방식). dcmotor: Isaac Lab DCMotor 처럼"
                          " 물리 스텝마다 토크를 직접 계산해 넣는다 (직진 추종은 좋지만 작은 회전 명령에 둔하고,"
                          " 고르지 않은 바닥에서 서 있을 때 yaw 가 크게 돈다)")
+    ap.add_argument("--control-loop", choices=("pre", "post"), default="pre",
+                    help="pre (기본, 이전 동작): 물리 스텝 직전 콜백에서 4 스텝마다 관측 · 정책."
+                         " post: 물리 200 Hz 업데이트가 끝난 직후 이벤트에서 4 스텝마다 그 상태로 관측 · 정책 (Isaac Lab step() 순서)")
     ap.add_argument("--asset", choices=("urdf", "isaaclab"), default="urdf",
                     help="urdf: isaacpjt/assets/go2/go2_from_urdf.usd (기본). isaaclab: Isaac Sim 5.1 에셋 "
                          "Isaac/Robots/Unitree/Go2/go2.usd (Isaac Lab UNITREE_GO2_CFG 가 쓰는 것과 같은 로봇)")
@@ -181,6 +187,7 @@ def _join_negative_values(argv, opts=("--spawns",)):
 sys.argv[1:] = _join_negative_values(sys.argv[1:])
 ARGS = parse_args()
 try:
+    FRICTION = resolve_friction(ARGS.friction, ARGS.match_train_friction)
     NAMES = parse_names(ARGS.names, ARGS.robots or None)
     if not NAMES:
         raise ValueError("--names 가 비었습니다")
@@ -385,13 +392,14 @@ class Go2Unit:
         self.spawn_yaw = float(yaw)
         self.spawn_quat = np.array([math.cos(yaw * 0.5), 0.0, 0.0, math.sin(yaw * 0.5)], dtype=np.float32)
         self.holder = CmdVelHolder(limit=CMD_LIMIT, timeout=cmd_timeout)
-        self.stand_gate = None if ARGS.no_stand_still else StandStillGate()
+        self.stand_gate = StandStillGate() if ARGS.stand_gate else None
         self.initial_cmd = np.array([0.65, 0.0, 0.0] if mode == "patrol" else [0.0, 0.0, 0.0], dtype=np.float32)
         self.base_command = self.initial_cmd.copy()
         self.last_action = np.zeros(12, dtype=np.float32)
         self.goal_idx = 0
         self.falls = 0
         self.crouch_s = 0.0
+        self.gains_checked = False
         self.reset_requested = False
         self.robot = None
         self.trace = None
@@ -426,6 +434,13 @@ class Go2Unit:
             ctrl.set_gains(kps=np.full(12, TRAIN_STIFFNESS, dtype=np.float32),
                            kds=np.full(12, TRAIN_DAMPING, dtype=np.float32))
         ctrl.set_max_efforts(self.max_effort_sim)
+        if not self.gains_checked:            # PhysX 에 실제로 들어간 게인 (dcmotor 는 0 이어야 이중 PD 가 아니다)
+            kps, kds = (np.asarray(v).reshape(-1) for v in ctrl.get_gains())
+            print(f"[Motor] {self.ns} actuator={ARGS.actuator} PhysX kp={sorted(set(kps.round(3).tolist()))} "
+                  f"kd={sorted(set(kds.round(3).tolist()))}", flush=True)
+            if ARGS.actuator == "dcmotor" and (np.any(kps != 0.0) or np.any(kds != 0.0)):
+                raise RuntimeError("dcmotor 인데 PhysX 드라이브 게인이 0 이 아님")
+            self.gains_checked = True
         self.robot.set_world_pose(position=self.spawn_pos, orientation=self.spawn_quat)
         self.robot.set_linear_velocity(np.zeros(3, dtype=np.float32))
         self.robot.set_angular_velocity(np.zeros(3, dtype=np.float32))
@@ -440,7 +455,19 @@ class Go2Unit:
             self.stand_gate.reset()
 
     def apply_dc_motor(self):
-        """물리 스텝마다: 목표 관절 각도 → Isaac Lab DCMotor 토크 → set_joint_efforts."""
+        """물리 스텝마다 (200 Hz, 물리 직전): 목표 관절 각도 → Isaac Lab DCMotor 토크 → set_joint_efforts.
+
+        Isaac Lab 3.0.0rc1 과 대조 (isaaclab/actuators):
+          - actuator_pd.py IdealPDActuator.compute: tau = kp (q_des - q) + kd (qd_des - qd) + tau_ff.
+            Go2 과제는 위치 목표만 주므로 qd_des = 0, tau_ff = 0.
+          - actuator_pd.py DCMotor._clip_effort → actuator_kernels.py dc_motor_clip: 속도별 토크 제한
+              tau_max(qd) = min(stall (1 - qd / v_max), tau_cont),  tau_min(qd) = max(stall (-1 - qd / v_max), -tau_cont)
+            → go2_multi_core.dc_motor_clip 이 같은 식 (단위 테스트 test_dc_motor_clip_matches_isaaclab_formula).
+          - 값은 학습 params/env.yaml scene.robot.actuators.base_legs: kp 25, kd 0.5,
+            hip · thigh 23.7 N·m / 30.1 rad/s, calf 45.43 N·m / 15.7 rad/s, stall = cont (ares_v1 · rough_2026 같음).
+          - 명시적 actuator 라 PhysX 드라이브 kp = kd = 0 (actuator_base_cfg.py stiffness · damping 설명). reset() 에서 설정.
+          - scene.write_data_to_sim 이 매 물리 스텝 직전에 부르는 것과 같이, 직전 물리 스텝이 끝난 q, qd 를 쓴다.
+        """
         q = self.robot.get_joint_positions()
         qd = self.robot.get_joint_velocities()
         tau = dc_motor_effort(self.target_sim, q, qd, TRAIN_STIFFNESS, TRAIN_DAMPING,
@@ -583,7 +610,7 @@ def obs_dump_step(live0, obs0, act0, now):
     u, pos = live0[0], live0[1]
     q = live0[7]
     z = float(pos[2]) - ARGS.floor_z
-    OBS_DUMP["series"].append([round(now, 3), z] + [float(v) for v in q])
+    OBS_DUMP["series"].append([round(now, 3), z] + [float(v) for v in q] + [float(live0[6]), u.falls])
     if OBS_DUMP["snap"] is None and now >= ARGS.obs_dump_at:
         OBS_DUMP["snap"] = {"t": now, "obs": [float(v) for v in obs0], "action": [float(v) for v in act0],
                             "base_height": z, "joint_pos": [float(v) for v in q], "joint_names": POLICY_JOINT_ORDER,
@@ -592,9 +619,10 @@ def obs_dump_step(live0, obs0, act0, now):
     if now >= ARGS.obs_dump_until:
         out = dict(OBS_DUMP["snap"] or {})
         out.update({"source": "bridge", "asset": ARGS.asset, "actuator": ARGS.actuator,
-                    "friction": "train" if ARGS.match_train_friction else "physx default",
-                    "stand_gate": not ARGS.no_stand_still, "override": ARGS.obs_override,
-                    "series_cols": ["t", "base_height"] + POLICY_JOINT_ORDER, "series": OBS_DUMP["series"]})
+                    "friction": FRICTION,
+                    "stand_gate": ARGS.stand_gate, "override": ARGS.obs_override,
+                    "control_loop": ARGS.control_loop, "falls": u.falls,
+                    "series_cols": ["t", "base_height"] + POLICY_JOINT_ORDER + ["yaw", "falls"], "series": OBS_DUMP["series"]})
         with open(os.path.expanduser(ARGS.obs_dump), "w", encoding="utf-8") as fh:
             json.dump(out, fh)
         print(f"[ObsDump] 저장 {ARGS.obs_dump}", flush=True)
@@ -676,7 +704,7 @@ def log_original_friction(stage, units):
         pts = [(x + dx, y + dy, 0.8) for dx, dy in ((0, 0), (0.5, 0), (-0.5, 0), (0, 0.3), (0, -0.3))]
         floors = friction_utils.floor_prims_below(sq, pts, skip_prefixes=("/World/Go2_",))
         print(f"[Friction] {u.ns} 시작 후 (바닥은 원래 값 그대로, 발은 "
-              f"{'학습 마찰 적용' if ARGS.match_train_friction else '원래 값'}). 아래 바닥 prim: {floors}", flush=True)
+              f"{FRICTION['label']}). 아래 바닥 prim: {floors}", flush=True)
         friction_utils.describe_friction(stage, u.prim, floors, log=lambda m: print(m, flush=True))
 
 
@@ -740,12 +768,12 @@ def write_check_results(units, partial=False):
     out_dir = os.path.expanduser(ARGS.policy_check)
     os.makedirs(out_dir, exist_ok=True)
     label = ARGS.check_label or (f"hospital_{ARGS.asset}_{ARGS.actuator}_"
-                                 f"{'trainfric' if ARGS.match_train_friction else 'scenefric'}")
+                                 f"{FRICTION['label']}fric")
     per = []
     for u in units:
         u.recorder.write_csv(os.path.join(out_dir, f"{label}_{u.ns}.csv"))
         per.append(u.recorder.summary())
-    extra = {"asset": ARGS.asset, "actuator": ARGS.actuator, "friction": "train" if ARGS.match_train_friction else "scene",
+    extra = {"asset": ARGS.asset, "actuator": ARGS.actuator, "friction": FRICTION["label"],
              "floor": "hospital", "partial": partial}
     mean = write_summary(os.path.join(out_dir, f"{label}_summary.csv"), label, per, extra)
     with open(os.path.join(out_dir, f"{label}_summary.json"), "w", encoding="utf-8") as f:
@@ -836,14 +864,11 @@ def main():
     for u in units:           # 원래 발 마찰 (적용 전)
         print(f"[Friction] {u.ns} 원래 (적용 전):", flush=True)
         friction_utils.describe_friction(stage, u.prim, [], log=lambda m: print(m, flush=True))
-    if ARGS.friction is not None and ARGS.friction > 0.0:
-        for u in units:
-            friction_utils.apply_train_friction(stage, u.prim, static=ARGS.friction, dynamic=ARGS.friction,
-                                                material_path=f"/World/PhysicsMaterials/friction_{u.ns}",
-                                                foot_only=True, log=lambda m: print(m, flush=True))
-    elif ARGS.match_train_friction:
-        for u in units:       # 발 충돌체에만 0.8/0.6 combine max (바닥 · 씬 · 몸통은 그대로)
-            friction_utils.apply_train_friction(stage, u.prim, material_path=f"/World/PhysicsMaterials/train_{u.ns}",
+    print(f"[Friction] 발 마찰 설정: {FRICTION}", flush=True)
+    if FRICTION["static"] is not None:
+        for u in units:       # 발 충돌체에만 combine max (바닥 · 씬 · 몸통은 그대로)
+            friction_utils.apply_train_friction(stage, u.prim, static=FRICTION["static"], dynamic=FRICTION["dynamic"],
+                                                material_path=f"/World/PhysicsMaterials/{FRICTION['label']}_{u.ns}",
                                                 foot_only=True, log=lambda m: print(m, flush=True))
     for u in units:
         print(f"[SelfCol] {u.ns} 적용 후: {friction_utils.self_collision_report(stage, u.prim)}", flush=True)
@@ -956,21 +981,41 @@ def main():
             physx_iface.subscribe_physics_on_step_events(on_post, False, 0)]
     cb_frame = {"ms": 0.0}
 
-    def on_physics_step(step_size):
-        t_cb0 = pc()
-        sim["time"] += step_size
+    # 제어 루프 (물리 200 Hz, 정책 = 물리 decimation 4 스텝마다 = 50 Hz)
+    #   pre  : 물리 직전 콜백 하나에서 [4 스텝마다 관측 · 정책] → [토크]. 이전 방식.
+    #          시각 (sim time) 은 콜백 앞에서 더하므로 관측 상태보다 1 물리 스텝 (5 ms) 앞선 값이 붙는다.
+    #   post : 물리 직전 콜백 = [토크] 만, 물리 직후 이벤트 = [시각 갱신] → [4 스텝마다 관측 · 정책].
+    #          Isaac Lab ManagerBasedRLEnv.step (manager_based_rl_env.py) 과 같은 순서:
+    #            for _ in range(decimation): apply_action → scene.write_data_to_sim (DCMotor 토크) → sim.step → scene.update
+    #            끝나고 observation_manager.compute() → 정책 → 다음 step() 의 4 스텝에 적용
+    #          관측 상태와 시각이 같은 순간이고, 새 목표는 바로 다음 물리 스텝부터 4 스텝 동안 쓰인다.
+    post_loop = ARGS.control_loop == "post"
+
+    def start_if_first():
+        if sim["first"]:
+            for u in units:
+                u.reset()
+            sim["first"] = False
+            return True
+        return False
+
+    def motor_step():
+        if ARGS.actuator == "dcmotor":
+            t = pc()
+            for u in units:
+                u.apply_dc_motor()
+            perf.add("act", (pc() - t) * 1000.0)
+
+    def slip_step(step_size):
         if ARGS.policy_check and not sim["first"]:
             for u in units:       # 디딤 중 발 미끄러짐: contact report 는 한 물리 스텝만 남아서 매 스텝 읽는다
                 if u.contacts is not None:
                     st = u.contacts.update(step_size)
                     fv = u.feet.get_linear_velocities()
                     u.recorder.add_slip(sim["time"], [float(np.hypot(v[0], v[1])) for v in fv], st, step_size)
-        if sim["first"]:
-            for u in units:
-                u.reset()
-            sim["first"] = False
 
-        if sim["physics_step"] % decimation == 0:
+    def policy_step():
+        if control_loop_due(sim["physics_step"], decimation):
             now = sim["time"]                     # 명령 타임아웃 · 넘어짐 뒤 정지 모두 시뮬레이션 시간 기준
             # 1. 상태 읽기 (N 대)
             t = pc()
@@ -1092,18 +1137,39 @@ def main():
                 ros.publish_clock(sim["time"])
             sim["policy_step"] += 1
 
-        if ARGS.actuator == "dcmotor":
-            t = pc()
-            for u in units:
-                u.apply_dc_motor()
-            perf.add("act", (pc() - t) * 1000.0)
-
-        sim["physics_step"] += 1
+    def on_physics_step(step_size):            # 물리 스텝 직전 (200 Hz)
+        t_cb0 = pc()
+        if post_loop:
+            if start_if_first():               # 맨 처음 (또는 world.reset 뒤): 초기 상태로 첫 행동
+                sim["physics_step"] = 0
+                policy_step()
+        else:
+            sim["time"] += step_size
+            slip_step(step_size)
+            start_if_first()
+            policy_step()
+        motor_step()
+        if not post_loop:
+            sim["physics_step"] += 1
         dt_cb = pc() - t_cb0
         cb_frame["ms"] += dt_cb * 1000.0
         if px["pre"] is not None:
             px["cb_in"] += dt_cb
 
+    def on_physics_done(step_size):            # 물리 스텝 직후 (--control-loop post 만)
+        if sim["first"]:
+            return
+        t_cb0 = pc()
+        sim["time"] += step_size
+        slip_step(step_size)
+        sim["physics_step"] += 1
+        policy_step()
+        cb_frame["ms"] += (pc() - t_cb0) * 1000.0
+
+    if post_loop:                              # order 10: 위의 시간 측정 on_post (0) 다음에
+        subs.append(physx_iface.subscribe_physics_on_step_events(on_physics_done, False, 10))
+    print(f"[Multi] 제어 루프 {ARGS.control_loop}: 물리 {1.0 / physics_dt:.0f} Hz, 정책 {1.0 / (physics_dt * decimation):.0f} Hz",
+          flush=True)
     world.add_physics_callback("go2_multi_bridge", on_physics_step)
     world.play()
 
@@ -1154,7 +1220,7 @@ def main():
             feet_b = {p.split("/")[-1]: [round(float(v), 4) for v in R.T @ (np.array(f) - base)]
                       for p, f in zip(u.snap_feet, fp)}
             out = {"t": t_sim, "hold_default": ARGS.hold_default, "asset": ARGS.asset, "actuator": ARGS.actuator,
-                   "train_friction": ARGS.match_train_friction, "base_pos": [float(v) for v in base],
+                   "friction": FRICTION, "base_pos": [float(v) for v in base],
                    "base_z_axis_up": float(R[2, 2]),
                    "joints": {n: {"q": round(float(v), 4), "default": DEFAULT_POS_BY_NAME[n],
                                   "diff": round(float(v) - DEFAULT_POS_BY_NAME[n], 4)} for n, v in zip(names, q)},

@@ -283,3 +283,19 @@ def test_stand_still_gate():
     assert b == pytest.approx(0.0)
     g.reset()
     assert g.blend == 0.0
+
+
+def test_resolve_friction_options():
+    from go2_multi_core import resolve_friction
+    f = lambda *a: (lambda d: (d["label"], d["static"], d["dynamic"]))(resolve_friction(*a))  # noqa: E731
+    assert f(None, False) == ("default", 1.0, 1.0)          # 옵션 없음 = 이전 기본값
+    assert f(None, True) == ("train", 0.8, 0.6)             # 예전에는 무시되던 경우
+    assert f(0.5, False) == ("custom", 0.5, 0.5)
+    assert f(0.0, False) == ("scene", None, None)
+    with pytest.raises(ValueError):
+        resolve_friction(1.0, True)
+
+
+def test_control_loop_due_every_four_steps():
+    from go2_multi_core import control_loop_due
+    assert [k for k in range(12) if control_loop_due(k)] == [0, 4, 8]

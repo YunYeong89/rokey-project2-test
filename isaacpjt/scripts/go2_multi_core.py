@@ -334,6 +334,32 @@ def spawn_poses_yaml(robots, stamp_text=""):
     return "\n".join(lines) + "\n"
 
 
+DEFAULT_FOOT_FRICTION = 1.0          # 마찰 옵션이 없을 때 발 마찰 (정지 = 운동)
+TRAIN_FOOT_FRICTION = (0.8, 0.6)     # 학습: 로봇 0.8/0.6 x 지형 1.0 (multiply)
+
+
+def resolve_friction(friction, match_train):
+    """--friction / --match-train-friction → {'label', 'static', 'dynamic'} (static None = 적용 안 함).
+
+    예전에는 --friction 기본값 1.0 이 항상 먼저 걸려 (if friction > 0 … elif match_train) --match-train-friction 이
+    무시됐다. 이제 --friction 은 준 경우에만 값이 있고 (None = 안 줌), 둘을 같이 주면 오류.
+    """
+    if match_train:
+        if friction is not None:
+            raise ValueError("--friction 과 --match-train-friction 은 함께 쓸 수 없습니다")
+        return {"label": "train", "static": TRAIN_FOOT_FRICTION[0], "dynamic": TRAIN_FOOT_FRICTION[1]}
+    if friction is None:
+        return {"label": "default", "static": DEFAULT_FOOT_FRICTION, "dynamic": DEFAULT_FOOT_FRICTION}
+    if friction <= 0.0:
+        return {"label": "scene", "static": None, "dynamic": None}
+    return {"label": "custom", "static": float(friction), "dynamic": float(friction)}
+
+
+def control_loop_due(physics_step, decimation=4):
+    """물리 스텝 번호 (0 부터) 에서 정책을 부를 차례인지."""
+    return physics_step % decimation == 0
+
+
 class StandStillGate:
     """정지 명령(cmd=0)일 때 RL 정책 출력을 0으로 감쇠해 기본 직립 자세를 유지한다.
 
