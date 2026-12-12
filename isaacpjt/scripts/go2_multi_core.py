@@ -432,3 +432,37 @@ def pick_stand_pose(fall_xy_yaw, trail, probe):
         if not blocked and hi - lo <= INPLACE_MAX_STEP:
             return (float(x), float(y), float(hi) + INPLACE_STAND_Z, float(yaw)), i
     return None, -1
+
+
+# ---------------------------------------------------------------------------------------------
+# 메인 카메라가 볼 로봇 (--cam-auto)
+# ---------------------------------------------------------------------------------------------
+class CamSelector:
+    """0 = 첫 로봇 (정찰), 1 = 둘째 로봇 (보급).
+
+    /mission/state 는 보급로봇이 물자를 주고 돌아오는 동안 이미 SEARCHING 으로 바뀌므로, '기지 복귀' 는
+    /mission/robot_status 의 로봇별 task 로 본다: 출동 뒤 HOME 이 아닌 task 를 한 번 본 다음 HOME (또는 복귀 실패) 이면 돌아온 것.
+    """
+
+    def __init__(self, support_ns):
+        self.support_ns, self.target, self._left_home = support_ns, 0, False
+
+    def on_state(self, state):
+        if state == "DISPATCH_R2" and self.target == 0:
+            self.target, self._left_home = 1, False
+        elif state in ("IDLE", "DONE", "ERROR"):
+            self.target = 0
+
+    def on_robot_status(self, text):
+        import json
+        try:
+            task = json.loads(text)[self.support_ns]["task"]
+        except (ValueError, KeyError, TypeError):
+            return
+        if self.target != 1:
+            return
+        if task in ("HOME", "RETURN_FAILED"):
+            if self._left_home:
+                self.target = 0
+        else:
+            self._left_home = True

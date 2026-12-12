@@ -67,7 +67,7 @@ from gait_metrics import TOTAL_S as CHECK_TOTAL_S, GaitRecorder, phase_at, write
 from gait_log import FEET, JOINTS, SMOOTH, CmdShaper, GaitLog, fall_reasons, rpy_deg, tilt_deg  # noqa: E402
 from go2_bridge_core import CMD_LIMIT, CMD_TIMEOUT_S, CmdVelHolder, TraceWriter  # noqa: E402
 from go2_multi_core import (  # noqa: E402
-    BASE_NOMINAL_HEIGHT, DEFAULT_BASE_FRAME, DEFAULT_NAMES, DEFAULT_ODOM_FRAME, DEFAULT_SPAWNS,
+    BASE_NOMINAL_HEIGHT, CamSelector, DEFAULT_BASE_FRAME, DEFAULT_NAMES, DEFAULT_ODOM_FRAME, DEFAULT_SPAWNS,
     LIDAR_DEFAULT_HEIGHT, LIDAR_RANGE_MAX, LIDAR_RANGE_MIN, LIDAR_RATE_HZ, FollowCamSmoother, LidarSchedule,
     PerfLog, StandStillGate, control_loop_due, default_perf_path, default_trace_dir, finish_range, format_perf, frame_name,
     is_own_body, lidar_angles, min_spawn_gap, parse_names, parse_res, parse_spawns, resolve_friction, robot_prim, sim_stamp,
@@ -134,10 +134,18 @@ def parse_args():
                     help="이전 동작: 정지 명령 (cmd=0) 이면 정책 출력을 0 으로 줄여 기본 관절각에 고정 (StandStillGate)."
                          " 기본은 끔 = 학습과 같이 정지 중에도 정책이 그대로 걷기 출력을 낸다")
     ap.add_argument("--no-stand-still", action="store_true", help=argparse.SUPPRESS)   # 옛 옵션: 이제 기본이라 무시
-    ap.add_argument("--clear-debris", choices=("spawn", "all", "bare"), default="spawn",
+    ap.add_argument("--clear-debris", choices=("spawn", "low", "all", "bare"), default="spawn",
                     help="spawn (기본): spawn 주변 1.55 m 잔해만 치운다. all: 무너진 잔해 · 넘어진 소품 · 콘크리트 덩어리를 모두 치운다"
                          " (경로 추종만 시험할 때. 지도에 없는 I빔 · 슬래브에 막히지 않게)."
+                         " low: 바닥 잔해층 (Rubble) · 불씨 (Embers) 와 높이 --clear-debris-low-max 이하 덩어리만 치우고, 바닥층이 빠져 뜬"
+                         " 덩어리 · 소품은 바닥에 내려놓는다 (큰 잔해는 남는다. 지도 ~/ares_maps/hospital_debris.yaml 과 짝)."
                          " bare: all + 바닥을 덮은 잔해 메시 (Rubble, 약 6.5 cm 울퉁불퉁) · 불씨 (Embers) 까지 치워 병원 원래 바닥만")
+    ap.add_argument("--clear-debris-low-max", type=float, default=0.10, help="low 에서 치울 덩어리 (Chunks) 의 최대 높이 [m] (기본 0.10)")
+    ap.add_argument("--clear-debris-list", default="",
+                    help="추가로 치울 잔해 prim 경로 목록 파일 (한 줄에 하나, # 뒤는 설명). 통로를 넓힐 때. --clear-debris 와 함께 쓴다")
+    ap.add_argument("--cam-auto", action="store_true",
+                    help="메인 카메라가 평소 첫 로봇을 따라가다가 /mission/state 가 DISPATCH_R2 가 되면 둘째 로봇, 둘째 로봇이 기지로"
+                         " 돌아오면 (/mission/robot_status) 다시 첫 로봇을 따라간다. 화면 왼쪽 위에 지금 보는 로봇 이름 표시 (기본 끔)")
     ap.add_argument("--spawn-poses-out", default="~/ares_logs/spawn_poses.yaml",
                     help='출발 pose 기록 파일 (기본 ~/ares_logs/spawn_poses.yaml, "" 이면 쓰지 않음)')
     ap.add_argument("--reset-hold", type=float, default=1.0, help="넘어져서 reset 된 뒤 cmd 를 0 으로 두는 시간 [s]")
@@ -257,6 +265,7 @@ from isaacsim.core.utils.types import ArticulationAction  # noqa: E402
 from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics  # noqa: E402
 
+import debris_filter  # noqa: E402
 import friction_utils  # noqa: E402  (pxr 가 필요해서 SimulationApp 뒤)
 import physx_match  # noqa: E402
 
@@ -811,7 +820,8 @@ def clear_spawn_debris(stage, spawn_xy, cam_xy):
     --clear-debris all 이면 Collapse · OverturnedProps · Chunks 를 모두 치운다 (Rubble 바닥 · 불은 남긴다)."""
     removed = []
     xf_cache = UsdGeom.XformCache()
-    to_remove = []
+    to_remove = debris_filter.select(stage, ARGS.clear_debris == "low", ARGS.clear_debris_low_max, ARGS.clear_debris_list)
+    listed = set(to_remove)
     for prim in stage.Traverse():
         pstr = str(prim.GetPath())
         if pstr.startswith("/World/Hospital/"):
@@ -830,11 +840,15 @@ def clear_spawn_debris(stage, spawn_xy, cam_xy):
                 tx, ty = float(t[0]), float(t[1])
                 near_spawn = any(math.hypot(tx - sx, ty - sy) < 1.55 for sx, sy in spawn_xy)
                 near_cam = cam_xy is not None and math.hypot(tx - cam_xy[0], ty - cam_xy[1]) < 1.35
+                if prim.GetPath() in listed:
+                    continue
                 if near_spawn or near_cam or ARGS.clear_debris in ("all", "bare"):
                     to_remove.append(prim.GetPath())
     for rp in to_remove:
         stage.RemovePrim(rp)
         removed.append(str(rp))
+    if ARGS.clear_debris == "low":
+        print(f"[Multi] 바닥층을 치워 뜬 잔해 {debris_filter.settle(stage)}개를 바닥에 내려놓음", flush=True)
     return removed
 
 
@@ -894,6 +908,56 @@ def dump_scan(u, t, pos, yaw, z, ranges, paths):
     path = os.path.join(ARGS.lidar_dump, f"scan_{u.ns}_{t:08.2f}.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(out, f)
+
+
+class CamAuto:
+    """--cam-auto: /mission/state · /mission/robot_status 를 듣고 메인 카메라가 볼 로봇을 고르고, 화면 구석에 이름을 쓴다."""
+
+    LABELS = ("정찰로봇", "보급로봇")
+    FONTS = ("/usr/share/fonts/truetype/nanum/NanumSquareB.ttf", "/usr/share/fonts/truetype/nanum/NanumBarunGothicBold.ttf")
+
+    def __init__(self, node, units):
+        from std_msgs.msg import String
+        self.units, self.sel, self.label = units, CamSelector(units[min(1, len(units) - 1)].ns), None
+        node.create_subscription(String, "/mission/state", lambda m: self.sel.on_state(m.data), 10)
+        node.create_subscription(String, "/mission/robot_status", lambda m: self.sel.on_robot_status(m.data), 10)
+        if not ARGS.headless:
+            self._make_label()
+        self.shown = None
+
+    def _make_label(self):
+        import omni.ui as ui
+        from omni.kit.viewport.utility import get_active_viewport_window
+        font = next((f for f in self.FONTS if os.path.isfile(f)), None)
+        if font is None:
+            print("[Cam] 한글 글꼴이 없어 화면 글자를 영어로 표시", flush=True)
+            self.LABELS = ("SCOUT", "SUPPORT")
+        win = get_active_viewport_window()
+        if win is None:
+            print("[Cam] 뷰포트 창이 없어 화면 글자는 생략", flush=True)
+            return
+        style = {"color": 0xFFFFFFFF, "font_size": 40, **({"font": font} if font else {})}
+        self.frame = win.get_frame("ares_cam_label")
+        with self.frame:
+            with ui.VStack():
+                ui.Spacer(height=44)
+                with ui.HStack(height=60):
+                    ui.Spacer(width=16)
+                    with ui.ZStack(width=200):
+                        self.bg = ui.Rectangle(style={"background_color": 0xCC303030, "border_radius": 8})
+                        self.label = ui.Label("", alignment=ui.Alignment.CENTER, style=style)
+                    ui.Spacer()
+                ui.Spacer()
+
+    def index(self, t_sim):
+        """지금 볼 로봇 번호 (바뀌면 로그에 시각을 남긴다: captions 용)."""
+        i = min(self.sel.target, len(self.units) - 1)
+        if i != self.shown:
+            print(f"[Cam] {time.strftime('%H:%M:%S')} (t={time.time():.2f}, sim {t_sim:.1f}s) → {self.LABELS[i]} ({self.units[i].ns})", flush=True)
+            if self.label is not None:
+                self.label.text = self.LABELS[i]
+            self.shown = i
+        return i
 
 
 class FollowCamView:
@@ -1002,7 +1066,9 @@ def main():
     removed = clear_spawn_debris(stage, [(s[0], s[1]) for s in SPAWNS],
                                  None if ARGS.headless else (float(cam_eye0[0]), float(cam_eye0[1])))
     if ARGS.clear_debris in ("all", "bare"):
-        print(f"[Multi] --clear-debris all: 잔해 · 넘어진 소품 {len(removed)}개 모두 제거 (경로 추종 시험용)", flush=True)
+        print(f"[Multi] --clear-debris {ARGS.clear_debris}: 잔해 · 넘어진 소품 {len(removed)}개 모두 제거 (경로 추종 시험용)", flush=True)
+    elif ARGS.clear_debris == "low" or ARGS.clear_debris_list:
+        print(f"[Multi] --clear-debris {ARGS.clear_debris} (목록 {ARGS.clear_debris_list or '없음'}): {len(removed)}개 제거", flush=True)
     else:
         print(f"[Multi] spawn 주변 잔해 제거 {len(removed)}개: {removed}", flush=True)
 
@@ -1159,10 +1225,13 @@ def main():
     elif ARGS.follow_cams:
         print("[Multi] --headless 라 --follow-cams 는 무시", flush=True)
 
+    if ARGS.cam_auto and (ARGS.no_ros or n < 2 or ARGS.follow_cams):
+        raise SystemExit("--cam-auto 는 ROS 와 로봇 2대가 필요하고 --follow-cams 와 함께 쓸 수 없습니다")
     sim = {"time": 0.0, "physics_step": 0, "policy_step": 0, "first": True}
     globals()["sim_ref"] = sim
     globals()["OBS_OVERRIDE"] = load_obs_override(ARGS.obs_override)
     ros = NullRosIO() if ARGS.no_ros else MultiRosIO(units, mode, lambda: sim["time"])
+    cam_auto = CamAuto(ros.node, units) if ARGS.cam_auto else None
     lidar_units = [u for u in units if u.lidar]
     lidar_sched = LidarSchedule(len(lidar_units), step_hz=1.0 / rendering_dt, rate_hz=ARGS.lidar_rate)
     lidar_slot = {u.idx: k for k, u in enumerate(lidar_units)}
@@ -1173,7 +1242,7 @@ def main():
         os.makedirs(ARGS.lidar_dump, exist_ok=True)
     if ARGS.spawn_poses_out:
         print(f"[Multi] 출발 pose 기록: {write_spawn_poses(units)}", flush=True)
-    spin_n = ARGS.spin_per_frame if ARGS.spin_per_frame > 0 else max(2, n)
+    spin_n = ARGS.spin_per_frame if ARGS.spin_per_frame > 0 else max(2, n) + (1 if cam_auto is not None else 0)
     print(f"[Multi] 프레임당 spin_once {spin_n} 회", flush=True)
     trace_dir = ARGS.trace or default_trace_dir()
     for u in units:
@@ -1555,6 +1624,7 @@ def main():
                 sim["first"] = True
                 reset_needed = False
 
+            view_i = cam_auto.index(sim["time"]) if cam_auto is not None else cam_i
             if follow_cams:
                 t = pc()
                 for fc in follow_cams:
@@ -1563,8 +1633,8 @@ def main():
             elif ARGS.snap:
                 if snap_step(units[0], sim["time"]):
                     break
-            elif not ARGS.headless and not ARGS.no_follow_cam and render_frame % 2 == 0:
-                cu = units[cam_i]
+            elif not ARGS.headless and (cam_auto is not None or not ARGS.no_follow_cam) and render_frame % 2 == 0:
+                cu = units[view_i]
                 eye, tgt = cam_pose(cu.pos, cu.yaw)
                 cam_eye += 0.12 * (eye - cam_eye)
                 cam_target += 0.12 * (tgt - cam_target)
