@@ -1,0 +1,7 @@
+# path_follower 덮어쓰기: path_follower_arc.yaml 과 같고 min_vx 만 0.3 → 0.43 (시험용)
+# 짝: 브리지 --cmd-smooth skip-arc --cmd-min-vx 0.43 (1_bridge_043.sh). 느린 우회전 (0.30 / -0.40) 에서 몸이 쏠리는 것을 막으려는 값
+/**:
+  ros__parameters:
+    min_vx: 0.43
+    max_wz: 0.55
+    rotate_in_place_deg: 120.0

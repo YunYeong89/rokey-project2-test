@@ -1,0 +1,14 @@
+/**:
+  ros__parameters:
+    control_rate: 20.0
+    goal_tolerance: 0.3
+    k_rotate: 1.5
+    lookahead: 0.8
+    max_vx: 0.8
+    max_wz: 0.55
+    min_vx: 0.43
+    odom_timeout: 0.5
+    rotate_in_place_deg: 120.0
+    slowdown_dist: 1.0
+    stuck_timeout: 10.0
+    trail_spacing: 0.2
