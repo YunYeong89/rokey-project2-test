@@ -14,6 +14,8 @@ run_go2_ros_bridge.py (한 대, 수정하지 않음) 를 바탕으로 만든 새
 ROS 2 (Isaac 내부 Jazzy rclpy, 노드 하나 /go2_multi_bridge). <ns> = scout, support
   발행 /clock (rosgraph_msgs/Clock)  시뮬레이션 시간, 정책 스텝 50 Hz
        /<ns>/odom (nav_msgs/Odometry, 50 Hz)  frame <ns>/odom → <ns>/base_link
+       /<ns>/front_camera/(image, depth, camera_info, scan)  --front-cam 일 때만: 앞쪽 카메라 (front_cam.py)
+       /<ns>/scan_multi  --lidar-layers 일 때만: 여러 높이에서 가장 가까운 거리 (장애물용)
        /<ns>/scan (sensor_msgs/LaserScan, 10 Hz)  frame <ns>/lidar_link, 360°, 1°, 0.1~12 m, PhysX 레이캐스트
        /tf  <ns>/odom → <ns>/base_link,  /tf_static  <ns>/base_link → <ns>/lidar_link
        pose = Isaac world 좌표 그대로 (world = map = <ns>/odom: launch 의 localization:=static 항등 TF),
@@ -98,6 +100,16 @@ def parse_args():
     ap.add_argument("--lidar-rate", type=float, default=LIDAR_RATE_HZ, help="라이다 주기 [Hz] (기본 10)")
     ap.add_argument("--lidar-robots", default="all",
                     help='라이다를 켤 로봇 이름 쉼표 목록, "all" (기본, support 포함) 또는 "none"')
+    ap.add_argument("--lidar-layers", default="",
+                    help="장애물용 라이다 높이 여러 개 [바닥 위 m], 예 0.15,0.30,0.45 → /<ns>/scan_multi (방위마다 가장 가까운 거리). "
+                         "/<ns>/scan 은 그대로 --lidar-height 한 줄 (SLAM 용). 기본 끔")
+    ap.add_argument("--front-cam", action="store_true", help="로봇마다 앞쪽 카메라 (컬러 · 깊이, front_cam.py). 기본 끔")
+    ap.add_argument("--front-cam-rate", type=float, default=2.5, help="앞쪽 카메라 주기 [Hz] (기본 2.5)")
+    ap.add_argument("--front-cam-res", default="640x480", help="앞쪽 카메라 해상도 (기본 640x480, 가로 화각 90도)")
+    ap.add_argument("--front-cam-band", type=float, nargs=2, default=(0.10, 0.50), metavar=("MIN", "MAX"),
+                    help="앞쪽 카메라가 장애물로 보는 높이 [바닥 위 m] (기본 0.10 0.50, 로봇 등 높이 약 0.45)")
+    ap.add_argument("--only-follow-cams", action="store_true",
+                    help="--follow-cams 와 함께: 큰 화면을 첫 로봇 추적 창으로 쓰고 나머지 로봇 창을 옆에 붙인다 (화면 수 = 로봇 수)")
     ap.add_argument("--lidar-dump", default="",
                     help="시험용: 라이다 한 장을 JSON 으로 (거리 + 맞은 prim) 이 디렉터리에 --lidar-dump-period 마다 저장")
     ap.add_argument("--lidar-dump-period", type=float, default=5.0, help="--lidar-dump 주기 [시뮬레이션 s]")
@@ -238,6 +250,7 @@ elif ARGS.lidar_robots.strip().lower() in ("", "none"):
     LIDAR_NAMES = []
 else:
     LIDAR_NAMES = [n for n in parse_names(ARGS.lidar_robots) if n in NAMES]
+LIDAR_LAYERS = [float(v) for v in ARGS.lidar_layers.split(",") if v.strip()]
 sys.argv = sys.argv[:1]          # Kit 이 우리 인자를 해석하지 않게
 
 from isaacsim import SimulationApp  # noqa: E402
@@ -258,6 +271,7 @@ from isaacsim.core.utils.types import ArticulationAction  # noqa: E402
 from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics  # noqa: E402
 
+import front_cam  # noqa: E402
 import friction_utils  # noqa: E402  (pxr 가 필요해서 SimulationApp 뒤)
 import physx_match  # noqa: E402
 
@@ -458,6 +472,7 @@ class Go2Unit:
         self.base_frame = frame_name(ARGS.base_frame, self.ns)
         self.lidar_frame = frame_name(ARGS.lidar_frame, self.ns)
         self.lidar = name in LIDAR_NAMES
+        self.cam_pose = None                     # (시각, 위치, 자세): 앞쪽 카메라용
         self.next_dump = 0.0
         x, y, yaw = spawn
         self.spawn_pos = np.array([x, y, SPAWN_Z], dtype=np.float32)
@@ -610,7 +625,7 @@ class MultiRosIO:
         self.tf = TransformBroadcaster(self.node)
         self.tf_static = StaticTransformBroadcaster(self.node)
         self.clock_pub = self.node.create_publisher(Clock, "/clock", 10)
-        self.odom_pubs, self.scan_pubs = {}, {}
+        self.odom_pubs, self.scan_pubs, self.multi_pubs = {}, {}, {}
         statics = []
         for u in units:
             self.odom_pubs[u.idx] = self.node.create_publisher(Odometry, f"/{u.ns}/odom", 10)
@@ -622,6 +637,16 @@ class MultiRosIO:
                 st.transform.translation.z = float(ARGS.lidar_height - BASE_NOMINAL_HEIGHT)
                 st.transform.rotation.w = 1.0
                 statics.append(st)
+            if LIDAR_LAYERS and u.lidar:
+                self.multi_pubs[u.idx] = self.node.create_publisher(LaserScan, f"/{u.ns}/scan_multi", 10)
+            if ARGS.front_cam:
+                for parent, child, xyz, q in front_cam.static_transforms(u.ns, u.base_frame):
+                    st = TransformStamped()
+                    st.header.frame_id, st.child_frame_id = parent, child
+                    tr, ro = st.transform.translation, st.transform.rotation
+                    tr.x, tr.y, tr.z = (float(v) for v in xyz)
+                    ro.x, ro.y, ro.z, ro.w = (float(v) for v in q)
+                    statics.append(st)
             if mode == "ros":
                 self.node.create_subscription(Twist, f"/{u.ns}/cmd_vel", self._make_cb(u), 10)
             self.node.create_subscription(Empty, f"/{u.ns}/reset_pose", self._make_reset_cb(u), 10)
@@ -658,7 +683,7 @@ class MultiRosIO:
         self._stamp(c.clock, t)
         self.clock_pub.publish(c)
 
-    def publish_scan(self, u, t, ranges):
+    def publish_scan(self, u, t, ranges, pub=None):
         m = LaserScan()
         self._stamp(m.header.stamp, t)
         m.header.frame_id = u.lidar_frame
@@ -667,7 +692,7 @@ class MultiRosIO:
         m.scan_time = 1.0 / ARGS.lidar_rate
         m.range_min, m.range_max = LIDAR_RANGE_MIN, LIDAR_RANGE_MAX
         m.ranges = [float(r) for r in ranges]
-        self.scan_pubs[u.idx].publish(m)
+        (pub or self.scan_pubs[u.idx]).publish(m)
 
     def publish(self, items, t):
         """items: [(unit, pos, quat_wxyz, lin_vel_b, ang_vel_b)], t = 시뮬레이션 시간 [s]"""
@@ -711,6 +736,7 @@ class NullRosIO:
     """--no-ros: MultiRosIO 자리를 채우기만 한다 (rclpy.init 을 부르지 않으므로 네트워크를 쓰지 않음)."""
 
     def __init__(self):
+        self.multi_pubs = {}
         print("[ROS] --no-ros: ROS 노드 없음 (cmd 0)", flush=True)
 
     def publish_clock(self, t):
@@ -917,6 +943,16 @@ def dump_scan(u, t, pos, yaw, z, ranges, paths):
         json.dump(out, f)
 
 
+class _MainWindow:
+    """원래 있던 큰 화면 (Viewport 창) 을 추적 창 하나로 쓴다"""
+
+    def __init__(self):
+        import omni.ui as ui
+        from omni.kit.viewport.utility import get_active_viewport
+        self.viewport_api = get_active_viewport()
+        self.ui = ui.Workspace.get_window("Viewport")
+
+
 class FollowCamView:
     """로봇 하나의 3인칭 추적 카메라 prim + 뷰포트 창. 위치 · yaw 만 지수 평활로 따라간다 (걸음 흔들림 없음)."""
 
@@ -932,9 +968,22 @@ class FollowCamView:
                                           back=1.5, up=0.8, look_z=0.30)
         self._set(*self.smoother.pose())
         w, h = res
-        self.window = create_viewport_window(name=f"Follow {unit.ns}", width=w, height=h + 40,
-                                             position_x=40 + k * 40, position_y=60 + k * (h + 80),
-                                             camera_path=self.path)
+        if ARGS.only_follow_cams and k == 0:
+            self.window = _MainWindow()
+            self.window.viewport_api.camera_path = self.path
+        else:
+            self.window = create_viewport_window(name=f"Follow {unit.ns}", width=w, height=h + 40,
+                                                 position_x=40 + k * 40, position_y=60 + k * (h + 80), camera_path=self.path)
+            if ARGS.only_follow_cams:                        # 큰 화면을 나눠 오른쪽에 붙인다
+                import omni.ui as ui
+                for name in ("Content", "Console", "Stage", "Property", "Render Settings"):
+                    panel = ui.Workspace.get_window(name)
+                    if panel is not None:
+                        panel.visible = False
+                main = ui.Workspace.get_window("Viewport")
+                if main is not None:
+                    simulation_app.update()
+                    self.window.dock_in(main, ui.DockPosition.RIGHT, 1.0 / (k + 1))
         self.res = res
         if self.window is not None:
             vp = self.window.viewport_api
@@ -1203,7 +1252,7 @@ def main():
 
     perf_keys = ["loop", "step", "physx", "other", "cb", "state", "scan"] + \
                 [f"scan_{u.ns}" for u in units] + ["lidar"] + [f"lidar_{u.ns}" for u in lidar_units] + \
-                ["policy", "apply", "act", "pub", "spin", "cams"]
+                ["policy", "apply", "act", "pub", "spin", "cams", "frontcam"]
     perf = PerfLog(ARGS.perf_csv or default_perf_path(), period=ARGS.perf_period, keys=perf_keys)
     print(f"[Multi] 성능 로그: {perf.path} ({ARGS.perf_period:.0f} s 마다)", flush=True)
 
@@ -1380,7 +1429,7 @@ def main():
                 perf.add("apply", (pc() - t) * 1000.0)
 
                 # 5. 라이다 (10 Hz, 로봇마다 다른 스텝)
-                scans_out = []
+                scans_out, multi_out = [], []
                 t_all = pc()
                 for u, pos, _q, _l, _a, _g, yaw, _jq, _jqd in live:
                     if u.lidar and lidar_sched.due(sim["policy_step"], lidar_slot[u.idx]):
@@ -1389,6 +1438,10 @@ def main():
                         ranges, paths = lidar_scan(scene_query, pos, yaw, u.prim, lidar_z, want_paths=dump)
                         perf.add(f"lidar_{u.ns}", (pc() - t) * 1000.0)
                         scans_out.append((u, ranges))
+                        if u.idx in ros.multi_pubs:
+                            rows = [ranges if abs(h - ARGS.lidar_height) < 1e-6 else
+                                    lidar_scan(scene_query, pos, yaw, u.prim, ARGS.floor_z + h)[0] for h in LIDAR_LAYERS]
+                            multi_out.append((u, np.min(rows, axis=0)))
                         if dump:
                             u.next_dump = sim["time"] + ARGS.lidar_dump_period
                             dump_scan(u, sim["time"], pos, yaw, lidar_z, ranges, paths)
@@ -1400,10 +1453,13 @@ def main():
                 ros.publish([(u, pos, quat, lin_b, ang_b) for (u, pos, quat, lin_b, ang_b, *_r) in live], sim["time"])
                 for u, ranges in scans_out:
                     ros.publish_scan(u, sim["time"], ranges)
+                for u, ranges in multi_out:
+                    ros.publish_scan(u, sim["time"], ranges, ros.multi_pubs[u.idx])
                 for u, pos, _q, _l, _a, _g, yaw, _jq, _jqd in live:
                     u.trace.write(sim["time"], float(pos[0]), float(pos[1]), yaw,
                                   float(u.base_command[0]), float(u.base_command[2]))
                     u.pos, u.yaw = pos, yaw
+                    u.cam_pose = (sim["time"], np.array(pos, float), np.array(_q, float))
                 if ARGS.policy_check:
                     for u, pos, _q, lin_b, ang_b, _g, yaw, _jq, _jqd in live:
                         u.recorder.add(now, pos[0], pos[1], yaw, lin_b[0], lin_b[1], ang_b[2], pos[2])
@@ -1493,6 +1549,14 @@ def main():
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
 
+    front_cams = []
+    if ARGS.front_cam and not ARGS.no_ros:
+        every = max(front_cam.READ_AFTER + 2, round(1.0 / rendering_dt / ARGS.front_cam_rate))
+        for k, u in enumerate(units):
+            front_cams.append(front_cam.FrontCam(stage, ros.node, u, parse_res(ARGS.front_cam_res), every, k * every // n,
+                                                 ARGS.floor_z, *ARGS.front_cam_band, range_max=5.0))
+        print(f"[Multi] 앞쪽 카메라 {[u.ns for u in units]} {ARGS.front_cam_res} {1 / rendering_dt / every:.1f} Hz, 장애물 높이 "
+              f"{ARGS.front_cam_band[0]:.2f}~{ARGS.front_cam_band[1]:.2f} m → /<ns>/front_camera/(image, depth, camera_info, scan)", flush=True)
     render_frame = 0
     rt_base, rt_frames = time.monotonic(), 0
     cam_eye, cam_target = cam_eye0.copy(), cam_tgt0.copy()
@@ -1553,6 +1617,12 @@ def main():
             t_loop = pc()
             px["frame_ms"], px["substeps"], cb_frame["ms"] = 0.0, 0, 0.0
             t = pc()
+            for c in front_cams:
+                if c.unit.cam_pose is not None:
+                    tc, pc_, qc = c.unit.cam_pose
+                    c.before(render_frame, sim_stamp(tc), pc_, quat_to_rot_matrix(qc))
+            ms_cam = (pc() - t) * 1000.0
+            t = pc()
             world.step(render=True)
             step_ms = (pc() - t) * 1000.0
             perf.add("step", step_ms)
@@ -1565,6 +1635,10 @@ def main():
             render_frame += 1
             if render_frame == 3 and (MATCH or ARGS.physx_report):
                 physx_report()
+            t = pc()
+            for c in front_cams:
+                c.after(render_frame - 1)
+            perf.add("frontcam", ms_cam + (pc() - t) * 1000.0)
             t = pc()
             ros.spin(spin_n)
             perf.add("spin", (pc() - t) * 1000.0)

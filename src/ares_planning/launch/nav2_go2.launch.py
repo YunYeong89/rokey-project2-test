@@ -55,11 +55,14 @@ def _setup(context):
     for path in (map_yaml, params):
         if not os.path.isfile(path):
             raise RuntimeError(f"파일이 없습니다: {path}")
+    camera = lc("front_camera").lower() in ("1", "true")
     with open(params, encoding="utf-8") as fh:
         text = (fh.read().replace("{bt_xml}", os.path.join(CONFIG, "nav2_go2_bt.xml"))
-                .replace("{min_radius}", str(float(lc("min_radius")))))
+                .replace("{min_radius}", str(float(lc("min_radius"))))
+                .replace("{cam_layer}", '"cam_layer", ' if camera else "").replace("{scan_topic}", lc("scan_topic")))
     sim = {"use_sim_time": True}
-    out = [LogInfo(msg=f"[nav2_go2] 로봇 {robots} 지도={map_yaml} 설정={params} 최소 회전 반경 {lc('min_radius')} m")]
+    out = [LogInfo(msg=f"[nav2_go2] 로봇 {robots} 지도={map_yaml} 설정={params} 최소 회전 반경 {lc('min_radius')} m "
+                           f"앞쪽 카메라 {'켬' if camera else '끔'}, 라이다 /<ns>/{lc('scan_topic')}")]
     if lc("start_map").lower() in ("1", "true"):
         out += [Node(package="nav2_map_server", executable="map_server", name="map_server", output="screen",
                      parameters=[{**sim, "yaml_filename": map_yaml, "topic_name": "map", "frame_id": "map"}]),
@@ -88,6 +91,10 @@ def generate_launch_description():
                               description="false: map_server 를 다른 launch 가 이미 띄움"),
         DeclareLaunchArgument("min_radius", default_value="0.8",
                               description="최소 회전 반경 [m]. 브리지 회전 한계 0.55 rad/s 면 0.8, 1.0 rad/s 면 0.5"),
+        DeclareLaunchArgument("front_camera", default_value="false",
+                              description="앞쪽 카메라 깊이도 장애물로 (브리지 --front-cam 필요)"),
+        DeclareLaunchArgument("scan_topic", default_value="scan",
+                              description="장애물용 라이다: scan, 또는 여러 높이 scan_multi (브리지 --lidar-layers 필요)"),
         DeclareLaunchArgument("rosbridge", default_value="false", description="관제 웹용 rosbridge 도 띄움"),
         DeclareLaunchArgument("port", default_value="9090"),
         DeclareLaunchArgument("ros_domain_id", default_value="102"),
