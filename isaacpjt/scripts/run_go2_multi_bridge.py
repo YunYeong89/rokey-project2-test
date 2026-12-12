@@ -52,6 +52,7 @@ ROS 2 (Isaac 내부 Jazzy rclpy, 노드 하나 /go2_multi_bridge). <ns> = scout,
 
 import argparse
 import math
+import json
 import os
 import signal
 import sys
@@ -60,14 +61,16 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
+sys.path.insert(0, str(SCRIPT_DIR.parent / "isaaclab_check"))
+from gait_metrics import TOTAL_S as CHECK_TOTAL_S, GaitRecorder, phase_at, write_summary  # noqa: E402
 from go2_bridge_core import CMD_LIMIT, CMD_TIMEOUT_S, CmdVelHolder, TraceWriter  # noqa: E402
 from go2_multi_core import (  # noqa: E402
     BASE_NOMINAL_HEIGHT, DEFAULT_BASE_FRAME, DEFAULT_NAMES, DEFAULT_ODOM_FRAME, DEFAULT_SPAWNS,
     LIDAR_DEFAULT_HEIGHT, LIDAR_RANGE_MAX, LIDAR_RANGE_MIN, LIDAR_RATE_HZ, FollowCamSmoother, LidarSchedule,
-    PerfLog, default_perf_path, default_trace_dir, finish_range, format_perf, frame_name, is_own_body,
-    lidar_angles, min_spawn_gap, parse_names, parse_res, parse_spawns, robot_prim, sim_stamp, spawn_poses_yaml,
-    ORIGINAL_EFFORT, TRAIN_DAMPING, TRAIN_EFFORT_LIMIT, TRAIN_SATURATION_EFFORT, TRAIN_STIFFNESS, TRAIN_VELOCITY_LIMIT,
-    dc_motor_effort, per_joint)
+    PerfLog, StandStillGate, default_perf_path, default_trace_dir, finish_range, format_perf, frame_name,
+    is_own_body, lidar_angles, min_spawn_gap, parse_names, parse_res, parse_spawns, robot_prim, sim_stamp,
+    spawn_poses_yaml, ORIGINAL_EFFORT, TRAIN_DAMPING, TRAIN_EFFORT_LIMIT, TRAIN_SATURATION_EFFORT,
+    TRAIN_STIFFNESS, TRAIN_VELOCITY_LIMIT, dc_motor_effort, per_joint)
 
 
 def parse_args():
@@ -95,9 +98,40 @@ def parse_args():
     ap.add_argument("--lidar-dump", default="",
                     help="시험용: 라이다 한 장을 JSON 으로 (거리 + 맞은 prim) 이 디렉터리에 --lidar-dump-period 마다 저장")
     ap.add_argument("--lidar-dump-period", type=float, default=5.0, help="--lidar-dump 주기 [시뮬레이션 s]")
-    ap.add_argument("--clear-debris", choices=("spawn", "all"), default="spawn",
+    ap.add_argument("--policy", default="",
+                    help="정책 TorchScript 경로 (기본 isaacpjt/policies/go2/rough_2026/policy.pt)."
+                         " 예: ~/policies/hf_go2_rough/exported/policy.pt (HF 에서 새로 받은 것)")
+    ap.add_argument("--hold-default", action="store_true",
+                    help="(점검용) 정책 출력을 0 으로: 관절 목표 = 기본자세 고정")
+    ap.add_argument("--snap", default="",
+                    help="(점검용) 이 경로 접두사로 --snap-at 초에 로봇 스크린샷 (앞 · 앞 낮게 · 옆) + 자세 JSON 을 남기고 끝낸다")
+    ap.add_argument("--snap-at", type=float, default=10.0)
+    ap.add_argument("--obs-dump", default="",
+                    help="점검: 첫 로봇의 관측 235 · 행동 · 몸 높이 · 관절각을 --obs-dump-at 시각에 JSON 으로 저장하고, "
+                         "--obs-dump-until 까지 높이 · 관절 시계열을 모은 뒤 종료")
+    ap.add_argument("--obs-dump-at", type=float, default=2.0, help="--obs-dump 저장 시각 [시뮬레이션 s]")
+    ap.add_argument("--obs-dump-until", type=float, default=10.0, help="--obs-dump 시계열 끝 · 종료 시각 [s]")
+    ap.add_argument("--obs-override", default="",
+                    help="점검: 'item[,item..]=A.json' — 관측의 그 구간을 A.json 의 obs 값으로 고정 "
+                         "(lin_vel ang_vel gravity command joint_pos joint_vel last_action height_scan)")
+    ap.add_argument("--solver-iters", default="",
+                    help="점검: 'P,V' 관절 솔버 위치 · 속도 반복 횟수 (Isaac Lab Go2 학습 = 4,0). 비우면 그대로 (출력만)")
+    ap.add_argument("--policy-check", default="",
+                    help="정책 확인 모드: ROS 명령 대신 고정 순서 (정지 10 s → 직진 0.5 m/s 20 s → 정지 5 s → 회전 0.5 rad/s"
+                         " 10 s → 명령 0 60 s) 를 돌리고 지표 (isaacpjt/isaaclab_check/gait_metrics.py) 를 이 디렉터리에 저장한 뒤 끝낸다")
+    ap.add_argument("--check-label", default="", help="--policy-check 결과 이름 (기본: actuator · 마찰 조합)")
+    ap.add_argument("--match-train-friction", action="store_true",
+                    help="로봇 충돌체 전체에 정지 0.8 / 운동 0.6, friction combine max 인 physics material 을"
+                         " purpose physics 로 묶는다 (학습 때 로봇 마찰). 바닥은 건드리지 않는다 →"
+                         " 발-바닥 마찰 = max(로봇, 바닥) ≥ 0.8/0.6")
+    ap.add_argument("--friction", type=float, default=1.0,
+                    help="로봇 충돌체 전체에 적용할 정지/운동 마찰 계수 (기본 1.0, combine max). 0 이하이면 적용 안 함")
+    ap.add_argument("--no-stand-still", action="store_true",
+                    help="정지 명령(cmd=0) 시 기본 자세로 고정하는 StandStillGate 를 끈다")
+    ap.add_argument("--clear-debris", choices=("spawn", "all", "bare"), default="spawn",
                     help="spawn (기본): spawn 주변 1.55 m 잔해만 치운다. all: 무너진 잔해 · 넘어진 소품 · 콘크리트 덩어리를 모두 치운다"
-                         " (경로 추종만 시험할 때. 지도에 없는 I빔 · 슬래브에 막히지 않게)")
+                         " (경로 추종만 시험할 때. 지도에 없는 I빔 · 슬래브에 막히지 않게)."
+                         " bare: all + 바닥을 덮은 잔해 메시 (Rubble, 약 6.5 cm 울퉁불퉁) · 불씨 (Embers) 까지 치워 병원 원래 바닥만")
     ap.add_argument("--spawn-poses-out", default="~/ares_logs/spawn_poses.yaml",
                     help='출발 pose 기록 파일 (기본 ~/ares_logs/spawn_poses.yaml, "" 이면 쓰지 않음)')
     ap.add_argument("--reset-hold", type=float, default=1.0, help="넘어져서 reset 된 뒤 cmd 를 0 으로 두는 시간 [s]")
@@ -179,7 +213,9 @@ from isaacsim.core.utils.rotations import quat_to_rot_matrix  # noqa: E402
 from isaacsim.core.utils.stage import add_reference_to_stage  # noqa: E402
 from isaacsim.core.utils.types import ArticulationAction  # noqa: E402
 from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
-from pxr import Gf, UsdGeom, UsdLux, UsdPhysics  # noqa: E402
+from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics  # noqa: E402
+
+import friction_utils  # noqa: E402  (pxr 가 필요해서 SimulationApp 뒤)
 
 enable_extension("isaacsim.ros2.bridge")
 simulation_app.update()
@@ -349,11 +385,13 @@ class Go2Unit:
         self.spawn_yaw = float(yaw)
         self.spawn_quat = np.array([math.cos(yaw * 0.5), 0.0, 0.0, math.sin(yaw * 0.5)], dtype=np.float32)
         self.holder = CmdVelHolder(limit=CMD_LIMIT, timeout=cmd_timeout)
+        self.stand_gate = None if ARGS.no_stand_still else StandStillGate()
         self.initial_cmd = np.array([0.65, 0.0, 0.0] if mode == "patrol" else [0.0, 0.0, 0.0], dtype=np.float32)
         self.base_command = self.initial_cmd.copy()
         self.last_action = np.zeros(12, dtype=np.float32)
         self.goal_idx = 0
         self.falls = 0
+        self.crouch_s = 0.0
         self.reset_requested = False
         self.robot = None
         self.trace = None
@@ -394,9 +432,12 @@ class Go2Unit:
         self.robot.set_joint_positions(self.default_pos_sim)
         self.robot.set_joint_velocities(np.zeros(12, dtype=np.float32))
         self.goal_idx = 0
+        self.crouch_s = 0.0
         self.last_action = np.zeros(12, dtype=np.float32)
         self.base_command = self.initial_cmd.copy()
         self.target_sim = self.default_pos_sim.copy()
+        if self.stand_gate is not None:
+            self.stand_gate.reset()
 
     def apply_dc_motor(self):
         """물리 스텝마다: 목표 관절 각도 → Isaac Lab DCMotor 토크 → set_joint_efforts."""
@@ -515,6 +556,69 @@ class MultiRosIO:
             rclpy.try_shutdown()
 
 
+OBS_SLICES = {"lin_vel": slice(0, 3), "ang_vel": slice(3, 6), "gravity": slice(6, 9), "command": slice(9, 12),
+              "joint_pos": slice(12, 24), "joint_vel": slice(24, 36), "last_action": slice(36, 48),
+              "height_scan": slice(48, 235)}
+
+
+def load_obs_override(text):
+    """'item[,item]=A.json' → [(slice, 값 배열)] (점검용)."""
+    if not text:
+        return None
+    items, path = text.split("=", 1)
+    with open(os.path.expanduser(path), encoding="utf-8") as fh:
+        ref = np.array(json.load(fh)["obs"], dtype=np.float32)
+    out = [(OBS_SLICES[k.strip()], ref[OBS_SLICES[k.strip()]]) for k in items.split(",")]
+    print(f"[ObsDump] 관측 고정: {items} ← {path}", flush=True)
+    return out
+
+
+OBS_DUMP = {"series": [], "snap": None}
+sim_ref = {}           # main() 의 sim dict (obs_dump_step 이 check_done 을 켠다)
+OBS_OVERRIDE = None
+
+
+def obs_dump_step(live0, obs0, act0, now):
+    """--obs-dump: 첫 로봇의 관측 · 높이 · 관절각 기록, 끝나면 JSON 저장 후 종료 신호."""
+    u, pos = live0[0], live0[1]
+    q = live0[7]
+    z = float(pos[2]) - ARGS.floor_z
+    OBS_DUMP["series"].append([round(now, 3), z] + [float(v) for v in q])
+    if OBS_DUMP["snap"] is None and now >= ARGS.obs_dump_at:
+        OBS_DUMP["snap"] = {"t": now, "obs": [float(v) for v in obs0], "action": [float(v) for v in act0],
+                            "base_height": z, "joint_pos": [float(v) for v in q], "joint_names": POLICY_JOINT_ORDER,
+                            "default_pos": [float(v) for v in u.default_pos_pol]}
+        print(f"[ObsDump] t={now:.2f}s 관측 저장 (몸 높이 {z:.3f} m)", flush=True)
+    if now >= ARGS.obs_dump_until:
+        out = dict(OBS_DUMP["snap"] or {})
+        out.update({"source": "bridge", "asset": ARGS.asset, "actuator": ARGS.actuator,
+                    "friction": "train" if ARGS.match_train_friction else "physx default",
+                    "stand_gate": not ARGS.no_stand_still, "override": ARGS.obs_override,
+                    "series_cols": ["t", "base_height"] + POLICY_JOINT_ORDER, "series": OBS_DUMP["series"]})
+        with open(os.path.expanduser(ARGS.obs_dump), "w", encoding="utf-8") as fh:
+            json.dump(out, fh)
+        print(f"[ObsDump] 저장 {ARGS.obs_dump}", flush=True)
+        sim_ref["check_done"] = True
+
+
+def set_solver_iters(stage, u):
+    """로봇 articulation root 의 PhysX 솔버 반복 횟수를 출력하고, --solver-iters 가 있으면 바꾼다."""
+    from pxr import PhysxSchema
+
+    roots = [p for p in Usd.PrimRange(stage.GetPrimAtPath(u.prim)) if p.HasAPI(UsdPhysics.ArticulationRootAPI)]
+    for rp in roots:
+        api = PhysxSchema.PhysxArticulationAPI.Apply(rp)
+        old = (api.GetSolverPositionIterationCountAttr().Get(), api.GetSolverVelocityIterationCountAttr().Get())
+        if ARGS.solver_iters:
+            pi, vi = (int(v) for v in ARGS.solver_iters.split(","))
+            api.CreateSolverPositionIterationCountAttr().Set(pi)
+            api.CreateSolverVelocityIterationCountAttr().Set(vi)
+        new = (api.GetSolverPositionIterationCountAttr().Get(), api.GetSolverVelocityIterationCountAttr().Get())
+        print(f"[Solver] {u.ns} {rp.GetPath()} 위치 · 속도 반복 {old} → {new}", flush=True)
+    if not roots:
+        print(f"[Solver] {u.ns} articulation root 없음 ({u.prim})", flush=True)
+
+
 def clear_spawn_debris(stage, spawn_xy, cam_xy):
     """원본처럼 밝은 조명은 줄이고, 모든 spawn (1.55 m) 과 처음 카메라 (1.35 m) 주변 잔해를 치운다.
     --clear-debris all 이면 Collapse · OverturnedProps · Chunks 를 모두 치운다 (Rubble 바닥 · 불은 남긴다)."""
@@ -531,13 +635,15 @@ def clear_spawn_debris(stage, spawn_xy, cam_xy):
                     if isinstance(val, (int, float)) and val > 25.0:
                         inten.Set(float(val) * 0.06)
         elif (pstr.startswith("/World/Disaster/OverturnedProps/") or pstr.startswith("/World/Disaster/Collapse/")
-              or (ARGS.clear_debris == "all" and pstr.startswith("/World/Disaster/Chunks/"))):
-            if prim.GetParent().GetName() in ("OverturnedProps", "Collapse", "Chunks"):
+              or (ARGS.clear_debris in ("all", "bare") and pstr.startswith("/World/Disaster/Chunks/"))
+              or (ARGS.clear_debris == "bare" and (pstr.startswith("/World/Disaster/Rubble/")
+                                                   or pstr.startswith("/World/Disaster/Embers/")))):
+            if prim.GetParent().GetName() in ("OverturnedProps", "Collapse", "Chunks", "Rubble", "Embers"):
                 t = xf_cache.GetLocalToWorldTransform(prim).ExtractTranslation()
                 tx, ty = float(t[0]), float(t[1])
                 near_spawn = any(math.hypot(tx - sx, ty - sy) < 1.55 for sx, sy in spawn_xy)
                 near_cam = cam_xy is not None and math.hypot(tx - cam_xy[0], ty - cam_xy[1]) < 1.35
-                if near_spawn or near_cam or ARGS.clear_debris == "all":
+                if near_spawn or near_cam or ARGS.clear_debris in ("all", "bare"):
                     to_remove.append(prim.GetPath())
     for rp in to_remove:
         stage.RemovePrim(rp)
@@ -549,6 +655,29 @@ def cam_pose(pos, yaw):
     eye = np.array([pos[0] - 2.8 * math.cos(yaw), pos[1] - 2.8 * math.sin(yaw), 1.40])
     tgt = np.array([pos[0] + 1.5 * math.cos(yaw), pos[1] + 1.5 * math.sin(yaw), 0.45])
     return eye, tgt
+
+
+def find_feet(stage, root):
+    """로봇 아래 발 강체 (*_foot), 없으면 종아리 (*_calf). → (경로 목록, 종류)."""
+    bodies = [p for p in Usd.PrimRange(stage.GetPrimAtPath(root), Usd.TraverseInstanceProxies())
+              if p.HasAPI(UsdPhysics.RigidBodyAPI)]
+    for suffix in ("_foot", "_calf"):
+        got = sorted(str(p.GetPath()) for p in bodies if p.GetName().endswith(suffix))
+        if len(got) == 4:
+            return got, suffix[1:]
+    return [], ""
+
+
+def log_original_friction(stage, units):
+    """시작할 때 발 충돌체 · 로봇 아래 바닥의 physics material 을 출력 (원래 값 기록)."""
+    sq = omni.physx.get_physx_scene_query_interface()
+    for u in units:
+        x, y = float(u.spawn_pos[0]), float(u.spawn_pos[1])
+        pts = [(x + dx, y + dy, 0.8) for dx, dy in ((0, 0), (0.5, 0), (-0.5, 0), (0, 0.3), (0, -0.3))]
+        floors = friction_utils.floor_prims_below(sq, pts, skip_prefixes=("/World/Go2_",))
+        print(f"[Friction] {u.ns} 시작 후 (바닥은 원래 값 그대로, 발은 "
+              f"{'학습 마찰 적용' if ARGS.match_train_friction else '원래 값'}). 아래 바닥 prim: {floors}", flush=True)
+        friction_utils.describe_friction(stage, u.prim, floors, log=lambda m: print(m, flush=True))
 
 
 def dump_scan(u, t, pos, yaw, z, ranges, paths):
@@ -606,6 +735,24 @@ def overview_pose(spawns):
     return np.array([cx - d, cy - d, 2.0 + 1.4 * d]), np.array([cx, cy, 0.0])
 
 
+def write_check_results(units, partial=False):
+    import json
+    out_dir = os.path.expanduser(ARGS.policy_check)
+    os.makedirs(out_dir, exist_ok=True)
+    label = ARGS.check_label or (f"hospital_{ARGS.asset}_{ARGS.actuator}_"
+                                 f"{'trainfric' if ARGS.match_train_friction else 'scenefric'}")
+    per = []
+    for u in units:
+        u.recorder.write_csv(os.path.join(out_dir, f"{label}_{u.ns}.csv"))
+        per.append(u.recorder.summary())
+    extra = {"asset": ARGS.asset, "actuator": ARGS.actuator, "friction": "train" if ARGS.match_train_friction else "scene",
+             "floor": "hospital", "partial": partial}
+    mean = write_summary(os.path.join(out_dir, f"{label}_summary.csv"), label, per, extra)
+    with open(os.path.join(out_dir, f"{label}_summary.json"), "w", encoding="utf-8") as f:
+        json.dump({"label": label, **extra, "mean": mean, "robots": per}, f, indent=1)
+    print(f"[Check] {label}: {json.dumps(mean, ensure_ascii=False)}", flush=True)
+
+
 def write_spawn_poses(units):
     path = os.path.expanduser(ARGS.spawn_poses_out)
     rows = [{"name": u.ns, "x": float(u.spawn_pos[0]), "y": float(u.spawn_pos[1]), "yaw": u.spawn_yaw,
@@ -651,7 +798,7 @@ def main():
     cam_eye0, cam_tgt0 = cam_pose(units[cam_i].spawn_pos, units[cam_i].spawn_yaw)
     removed = clear_spawn_debris(stage, [(s[0], s[1]) for s in SPAWNS],
                                  None if ARGS.headless else (float(cam_eye0[0]), float(cam_eye0[1])))
-    if ARGS.clear_debris == "all":
+    if ARGS.clear_debris in ("all", "bare"):
         print(f"[Multi] --clear-debris all: 잔해 · 넘어진 소품 {len(removed)}개 모두 제거 (경로 추종 시험용)", flush=True)
     else:
         print(f"[Multi] spawn 주변 잔해 제거 {len(removed)}개: {removed}", flush=True)
@@ -684,15 +831,54 @@ def main():
                                    position=u.spawn_pos, orientation=u.spawn_quat)
         world.scene.add(robot)
         u.robot = robot
+    for u in units:
+        print(f"[SelfCol] {u.ns} 적용 전: {friction_utils.self_collision_report(stage, u.prim)}", flush=True)
+    for u in units:           # 원래 발 마찰 (적용 전)
+        print(f"[Friction] {u.ns} 원래 (적용 전):", flush=True)
+        friction_utils.describe_friction(stage, u.prim, [], log=lambda m: print(m, flush=True))
+    if ARGS.friction is not None and ARGS.friction > 0.0:
+        for u in units:
+            friction_utils.apply_train_friction(stage, u.prim, static=ARGS.friction, dynamic=ARGS.friction,
+                                                material_path=f"/World/PhysicsMaterials/friction_{u.ns}",
+                                                foot_only=True, log=lambda m: print(m, flush=True))
+    elif ARGS.match_train_friction:
+        for u in units:       # 발 충돌체에만 0.8/0.6 combine max (바닥 · 씬 · 몸통은 그대로)
+            friction_utils.apply_train_friction(stage, u.prim, material_path=f"/World/PhysicsMaterials/train_{u.ns}",
+                                                foot_only=True, log=lambda m: print(m, flush=True))
+    for u in units:
+        print(f"[SelfCol] {u.ns} 적용 후: {friction_utils.self_collision_report(stage, u.prim)}", flush=True)
+    for u in units:           # 관절 솔버 반복 횟수 (점검: --solver-iters, 기본은 바꾸지 않음)
+        set_solver_iters(stage, u)
+    if ARGS.snap:
+        from isaacsim.core.prims import RigidPrim
+        su = units[0]
+        snap_feet, _k = find_feet(stage, su.prim)
+        su.snap_view = RigidPrim(prim_paths_expr=snap_feet, name="snap_feet")
+        world.scene.add(su.snap_view)
+        su.snap_feet = snap_feet
+    if ARGS.policy_check:
+        from isaacsim.core.prims import RigidPrim
+        for u in units:
+            feet, kind = find_feet(stage, u.prim)
+            u.recorder = GaitRecorder(u.ns)
+            u.feet = u.contacts = None
+            if feet:
+                # 디딤 = PhysX contact report 접촉 힘 > 1 N (Isaac Lab ContactSensor 기준), 물리 스텝마다
+                u.feet = RigidPrim(prim_paths_expr=feet, name=f"feet_{u.ns}")
+                u.contacts = friction_utils.FootContacts(stage, feet, u.prim)
+                world.scene.add(u.feet)
+            print(f"[Check] {u.ns} 발 미끄러짐 측정: {kind or '없음'} {feet}", flush=True)
     world.reset()
+    log_original_friction(stage, units)
     for u in units:
         names = u.bind(u.robot)
         print(f"[Multi] {u.prim} DOF: {names}", flush=True)
         print(f"[Multi] {u.prim} 힘 상한(PhysX): {[round(float(v), 2) for v in u.max_effort_sim]}", flush=True)
 
-    policy = torch.jit.load(str(POLICY_PATH), map_location="cpu")
+    policy_path = os.path.expanduser(ARGS.policy) if ARGS.policy else str(POLICY_PATH)
+    policy = torch.jit.load(policy_path, map_location="cpu")
     policy.eval()
-    print(f"[Multi] 정책 1 개 로드 (N={n} 묶음 추론): {POLICY_PATH}  torch threads={torch.get_num_threads()}",
+    print(f"[Multi] 정책 1 개 로드 (N={n} 묶음 추론): {policy_path}  torch threads={torch.get_num_threads()}",
           flush=True)
 
     scene_query = omni.physx.get_physx_scene_query_interface()
@@ -726,6 +912,8 @@ def main():
         print("[Multi] --headless 라 --follow-cams 는 무시", flush=True)
 
     sim = {"time": 0.0, "physics_step": 0, "policy_step": 0, "first": True}
+    globals()["sim_ref"] = sim
+    globals()["OBS_OVERRIDE"] = load_obs_override(ARGS.obs_override)
     ros = MultiRosIO(units, mode, lambda: sim["time"])
     lidar_units = [u for u in units if u.lidar]
     lidar_sched = LidarSchedule(len(lidar_units), step_hz=1.0 / rendering_dt, rate_hz=ARGS.lidar_rate)
@@ -771,6 +959,12 @@ def main():
     def on_physics_step(step_size):
         t_cb0 = pc()
         sim["time"] += step_size
+        if ARGS.policy_check and not sim["first"]:
+            for u in units:       # 디딤 중 발 미끄러짐: contact report 는 한 물리 스텝만 남아서 매 스텝 읽는다
+                if u.contacts is not None:
+                    st = u.contacts.update(step_size)
+                    fv = u.feet.get_linear_velocities()
+                    u.recorder.add_slip(sim["time"], [float(np.hypot(v[0], v[1])) for v in fv], st, step_size)
         if sim["first"]:
             for u in units:
                 u.reset()
@@ -795,8 +989,11 @@ def main():
                 ang_b = (R_bw @ u.robot.get_angular_velocity()).astype(np.float32)
                 grav = (R_bw @ np.array([0.0, 0.0, -1.0], dtype=np.float32)).astype(np.float32)
                 yaw = math.atan2(float(R_wb[1, 0]), float(R_wb[0, 0]))
-                if float(grav[2]) > -0.25 or float(pos[2]) < 0.05:
+                u.crouch_s = (u.crouch_s + 0.02) if float(pos[2]) < 0.21 else 0.0
+                if float(grav[2]) > -0.25 or float(pos[2]) < 0.05 or u.crouch_s >= 2.0:
                     u.falls += 1
+                    if ARGS.policy_check:
+                        u.recorder.fell()
                     print(f"[Multi] {u.ns} 넘어짐 #{u.falls}: t={sim['time']:.1f}s pos=({float(pos[0]):.2f}, "
                           f"{float(pos[1]):.2f}, {float(pos[2]):.2f}) cmd=({float(u.base_command[0]):.2f}, "
                           f"{float(u.base_command[2]):.2f}) → {u.ns} 만 시작 위치로 reset, cmd 0 "
@@ -829,19 +1026,31 @@ def main():
                             goal_xy = WAYPOINTS[u.goal_idx]
                         u.base_command = compute_obstacle_avoid_command(
                             scene_query, pos, yaw, goal_xy, scan, grav, float(u.base_command[0]), u.prim)
+                    elif ARGS.policy_check:
+                        u.base_command = np.array(phase_at(now)[1], dtype=np.float32)
                     else:
                         u.base_command = np.array(u.holder.get(now), dtype=np.float32)
                     obs[k] = np.concatenate([lin_b, ang_b, grav, u.base_command, jq - u.default_pos_pol, jqd,
                                              u.last_action, scan])
+                if OBS_OVERRIDE is not None:
+                    for sl, val in OBS_OVERRIDE:
+                        obs[:, sl] = val
                 t = pc()
                 with torch.no_grad():
                     actions = policy(torch.from_numpy(obs)).numpy().astype(np.float32)
+                if ARGS.obs_dump:
+                    obs_dump_step(live[0], obs[0], actions[0], now)
+                if ARGS.hold_default:
+                    actions[:] = 0.0          # 점검용: 기본자세 고정
                 perf.add("policy", (pc() - t) * 1000.0)
 
                 # 4. 관절 목표 쓰기 (로봇별 순서 매핑)
                 t = pc()
-                for k, (u, *_rest) in enumerate(live):
+                for k, (u, _pos, _q, lin_b, ang_b, *_rest) in enumerate(live):
                     a = np.clip(actions[k], -10.0, 10.0)
+                    if u.stand_gate is not None:
+                        blend = u.stand_gate.update(u.base_command, lin_b, ang_b, 0.02)
+                        a = a * blend
                     u.last_action = a
                     u.target_sim = (u.default_pos_pol + ACTION_SCALE * a)[u.pol_to_sim]
                     if ARGS.actuator == "pd":
@@ -873,6 +1082,11 @@ def main():
                     u.trace.write(sim["time"], float(pos[0]), float(pos[1]), yaw,
                                   float(u.base_command[0]), float(u.base_command[2]))
                     u.pos, u.yaw = pos, yaw
+                if ARGS.policy_check:
+                    for u, pos, _q, lin_b, ang_b, _g, yaw, _jq, _jqd in live:
+                        u.recorder.add(now, pos[0], pos[1], yaw, lin_b[0], lin_b[1], ang_b[2], pos[2])
+                    if now >= CHECK_TOTAL_S:
+                        sim["check_done"] = True
                 perf.add("pub", (pc() - t) * 1000.0)
             else:
                 ros.publish_clock(sim["time"])
@@ -907,8 +1121,57 @@ def main():
     t0 = time.monotonic()
     reset_needed = False
     substep_warned = False
+    snap_state = {"i": 0, "wait": 0}
+
+    def snap_step(u, t_sim):
+        """--snap: snap-at 초 뒤 카메라 3 곳에서 캡처 + 자세 JSON. 끝나면 True."""
+        import json
+        from omni.kit.viewport.utility import capture_viewport_to_file, get_active_viewport
+        if t_sim < ARGS.snap_at:
+            return False
+        pos, quat = u.robot.get_world_pose()
+        R = quat_to_rot_matrix(quat)
+        fwd, left = R[:, 0], R[:, 1]
+        base = np.array(pos, dtype=float)
+        views = [("front", base + 1.3 * fwd + np.array([0, 0, 0.35]), base + np.array([0, 0, -0.1])),
+                 ("front_low", base + 0.9 * fwd + np.array([0, 0, -0.12]), base + np.array([0, 0, -0.15])),
+                 ("side", base + 1.4 * left + np.array([0, 0, 0.2]), base + np.array([0, 0, -0.1]))]
+        st = snap_state
+        if st["i"] < len(views):
+            name, eye, tgt = views[st["i"]]
+            if st["wait"] == 0:
+                set_camera_view(eye=eye, target=tgt)
+            st["wait"] += 1
+            if st["wait"] == 8:
+                capture_viewport_to_file(get_active_viewport(), f"{ARGS.snap}_{name}.png")
+                st["i"] += 1
+                st["wait"] = 0
+            return False
+        if st["i"] == len(views):
+            q = u.robot.get_joint_positions()
+            names = list(u.robot.dof_names)
+            fp, _fq = u.snap_view.get_world_poses()
+            feet_b = {p.split("/")[-1]: [round(float(v), 4) for v in R.T @ (np.array(f) - base)]
+                      for p, f in zip(u.snap_feet, fp)}
+            out = {"t": t_sim, "hold_default": ARGS.hold_default, "asset": ARGS.asset, "actuator": ARGS.actuator,
+                   "train_friction": ARGS.match_train_friction, "base_pos": [float(v) for v in base],
+                   "base_z_axis_up": float(R[2, 2]),
+                   "joints": {n: {"q": round(float(v), 4), "default": DEFAULT_POS_BY_NAME[n],
+                                  "diff": round(float(v) - DEFAULT_POS_BY_NAME[n], 4)} for n, v in zip(names, q)},
+                   "feet_in_base_frame": feet_b,
+                   "crossed": {"front_FL_y_minus_FR_y": round(feet_b.get("FL_foot", [0, 0])[1] - feet_b.get("FR_foot", [0, 0])[1], 4),
+                               "rear_RL_y_minus_RR_y": round(feet_b.get("RL_foot", [0, 0])[1] - feet_b.get("RR_foot", [0, 0])[1], 4)}}
+            with open(f"{ARGS.snap}_pose.json", "w", encoding="utf-8") as fh:
+                json.dump(out, fh, indent=1)
+            print(f"[Snap] {json.dumps(out['crossed'])} joints diff "
+                  f"{ {n: v['diff'] for n, v in out['joints'].items()} }", flush=True)
+            st["i"] += 1
+            return False
+        st["wait"] += 1
+        return st["wait"] > 30        # 캡처 파일이 써질 때까지 몇 프레임 더
+
     try:
-        while simulation_app.is_running() and stop["sig"] is None:
+        while simulation_app.is_running() and stop["sig"] is None and not sim.get("check_done"):
             t_loop = pc()
             px["frame_ms"], px["substeps"], cb_frame["ms"] = 0.0, 0, 0.0
             t = pc()
@@ -938,6 +1201,9 @@ def main():
                 for fc in follow_cams:
                     fc.update(rendering_dt)
                 perf.add("cams", (pc() - t) * 1000.0)
+            elif ARGS.snap:
+                if snap_step(units[0], sim["time"]):
+                    break
             elif not ARGS.headless and not ARGS.no_follow_cam and render_frame % 2 == 0:
                 cu = units[cam_i]
                 eye, tgt = cam_pose(cu.pos, cu.yaw)
@@ -981,6 +1247,8 @@ def main():
         if stop["sig"] is not None:
             print(f"[Multi] 신호 {signal.Signals(stop['sig']).name} 받음: 종료합니다", flush=True)
         perf.close()
+        if ARGS.policy_check:     # 중간에 멈춰도 (신호) 그때까지 결과를 partial 로 저장
+            write_check_results(units, partial=not sim.get("check_done"))
         for u in units:
             u.trace.close()
             print(f"[Multi] 종료 {u.ns}: 지나간 길 {u.trace.rows}줄 → {u.trace.path}, 넘어짐 {u.falls}회", flush=True)

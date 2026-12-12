@@ -332,3 +332,56 @@ def spawn_poses_yaml(robots, stamp_text=""):
             if k in r:
                 lines.append(f"    {k}: {r[k]}")
     return "\n".join(lines) + "\n"
+
+
+class StandStillGate:
+    """정지 명령(cmd=0)일 때 RL 정책 출력을 0으로 감쇠해 기본 직립 자세를 유지한다.
+
+    - cmd가 들어오면 wake_s 동안 blend를 0 -> 1로 올려 부드럽게 보행을 시작한다.
+    - cmd가 0이 되면 몸체 속도가 임계값 이하로 hold_delay_s 동안 유지되거나,
+      최대 settle_timeout_s가 지나면 sleep_s 동안 blend를 1 -> 0으로 내려 기본 자세로 고정한다.
+    - 초기 스폰 직후(cmd=0)는 blend=0으로 시작해 착지 직후부터 다리가 벌어지지 않게 한다.
+    """
+
+    def __init__(self, cmd_eps=0.02, vel_eps=0.12, yaw_vel_eps=0.25,
+                 wake_s=0.15, sleep_s=0.30, hold_delay_s=0.15, settle_timeout_s=1.5):
+        self.cmd_eps = float(cmd_eps)
+        self.vel_eps = float(vel_eps)
+        self.yaw_vel_eps = float(yaw_vel_eps)
+        self.wake_s = float(wake_s)
+        self.sleep_s = float(sleep_s)
+        self.hold_delay_s = float(hold_delay_s)
+        self.settle_timeout_s = float(settle_timeout_s)
+        self.blend = 0.0
+        self.zero_elapsed = 0.0
+        self.still_elapsed = 0.0
+
+    def reset(self):
+        self.blend = 0.0
+        self.zero_elapsed = 0.0
+        self.still_elapsed = 0.0
+
+    def update(self, cmd, lin_vel_b, ang_vel_b, dt):
+        dt = max(0.0, float(dt))
+        active = (abs(float(cmd[0])) > self.cmd_eps
+                  or abs(float(cmd[1])) > self.cmd_eps
+                  or abs(float(cmd[2])) > self.cmd_eps)
+        if active:
+            self.zero_elapsed = 0.0
+            self.still_elapsed = 0.0
+            step = (dt / self.wake_s) if self.wake_s > 0.0 else 1.0
+            self.blend = min(1.0, self.blend + step)
+            return self.blend
+
+        self.zero_elapsed += dt
+        speed = math.hypot(float(lin_vel_b[0]), float(lin_vel_b[1]))
+        yaw_rate = abs(float(ang_vel_b[2]))
+        if speed <= self.vel_eps and yaw_rate <= self.yaw_vel_eps:
+            self.still_elapsed += dt
+        else:
+            self.still_elapsed = 0.0
+
+        if self.still_elapsed >= self.hold_delay_s or self.zero_elapsed >= self.settle_timeout_s:
+            step = (dt / self.sleep_s) if self.sleep_s > 0.0 else 1.0
+            self.blend = max(0.0, self.blend - step)
+        return self.blend

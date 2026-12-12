@@ -256,3 +256,30 @@ def test_spawn_poses_yaml():
     d = yaml.safe_load(text)
     assert d["robots"]["support"]["x"] == pytest.approx(-4.8)
     assert d["frame_id"] == "map"
+
+
+def test_stand_still_gate():
+    from go2_multi_core import StandStillGate
+    g = StandStillGate(wake_s=0.10, sleep_s=0.20, hold_delay_s=0.10, settle_timeout_s=0.50)
+    # 1. 초기 cmd=0 에서는 blend=0 유지
+    for _ in range(10):
+        assert g.update((0.0, 0.0, 0.0), (0.05, 0.0, 0.0), (0.0, 0.0, 0.0), 0.02) == 0.0
+    # 2. cmd가 들어오면 wake_s(0.10 s = 5 스텝) 동안 1.0으로 램프업
+    b = 0.0
+    for _ in range(5):
+        b = g.update((0.4, 0.0, 0.0), (0.2, 0.0, 0.0), (0.0, 0.0, 0.0), 0.02)
+    assert b == pytest.approx(1.0)
+    # 3. cmd=0이 되고 몸이 멈추면 hold_delay_s 후 sleep_s 동안 0.0으로 복귀
+    for _ in range(5):  # hold_delay_s = 0.10
+        b = g.update((0.0, 0.0, 0.0), (0.02, 0.0, 0.0), (0.0, 0.0, 0.0), 0.02)
+    for _ in range(10):  # sleep_s = 0.20
+        b = g.update((0.0, 0.0, 0.0), (0.01, 0.0, 0.0), (0.0, 0.0, 0.0), 0.02)
+    assert b == pytest.approx(0.0)
+    # 4. cmd=0인데 몸이 계속 미끄러져도 settle_timeout_s(0.50 s) 후에는 0으로 수렴
+    g.update((0.5, 0.0, 0.0), (0.5, 0.0, 0.0), (0.0, 0.0, 0.0), 0.10)
+    assert g.blend == pytest.approx(1.0)
+    for _ in range(40):
+        b = g.update((0.0, 0.0, 0.0), (0.5, 0.0, 0.0), (0.0, 0.0, 0.0), 0.02)
+    assert b == pytest.approx(0.0)
+    g.reset()
+    assert g.blend == 0.0
