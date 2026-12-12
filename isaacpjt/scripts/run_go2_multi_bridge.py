@@ -64,6 +64,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 sys.path.insert(0, str(SCRIPT_DIR.parent / "isaaclab_check"))
 from gait_metrics import TOTAL_S as CHECK_TOTAL_S, GaitRecorder, phase_at, write_summary  # noqa: E402
+from gait_log import FEET, JOINTS, SMOOTH, CmdShaper, GaitLog, fall_reasons, rpy_deg, tilt_deg  # noqa: E402
 from go2_bridge_core import CMD_LIMIT, CMD_TIMEOUT_S, CmdVelHolder, TraceWriter  # noqa: E402
 from go2_multi_core import (  # noqa: E402
     BASE_NOMINAL_HEIGHT, DEFAULT_BASE_FRAME, DEFAULT_NAMES, DEFAULT_ODOM_FRAME, DEFAULT_SPAWNS,
@@ -179,6 +180,22 @@ def parse_args():
     ap.add_argument("--asset", choices=("urdf", "isaaclab", "train"), default="urdf",
                     help="urdf: isaacpjt/assets/go2/go2_from_urdf.usd (기본). isaaclab: Isaac Sim 5.1 에셋 "
                          "Isaac/Robots/Unitree/Go2/go2.usd. train: 학습 env.yaml 의 usd_path (Isaac 6.1 IsaacLab/Robots/…/go2.usd)")
+    ap.add_argument("--gait-log", default="",
+                    help="이 디렉터리에 로봇별 50 Hz 기록 (<ns>_50hz.csv: 명령 · 자세 · 속도 · 발 접촉 · 토크 · 정책 출력 · 발밑 간격 · RTF)"
+                         " 과 넘어짐 직전 3 초 (falls/<ns>_fall<N>.csv · .json) 를 저장 (기본 끔)")
+    g = ap.add_argument_group("cmd_vel 다듬기 (데모용 임시 완화책, 모두 기본 끔)")
+    g.add_argument("--cmd-smooth", nargs="?", const="full", default="", choices=("", *SMOOTH),
+                   help=f"한꺼번에 켜기 (이름 없이 쓰면 full): {SMOOTH}. 아래 --cmd-* 를 같이 주면 그 값이 우선")
+    g.add_argument("--cmd-deadband", type=float, default=None, help="|명령| 이 이하이면 0 [m/s, rad/s] (예 0.05)")
+    g.add_argument("--cmd-max-vx", type=float, default=None, help="최대 전진 속도 [m/s] (예 0.5)")
+    g.add_argument("--cmd-max-wz", type=float, default=None, help="최대 회전 속도 [rad/s] (예 0.6)")
+    g.add_argument("--cmd-acc-vx", type=float, default=None, help="선속도 변화율 제한 [m/s²] (예 0.5)")
+    g.add_argument("--cmd-acc-wz", type=float, default=None, help="회전 속도 변화율 제한 [rad/s²] (예 1.0)")
+    g.add_argument("--cmd-min-vx", type=float, default=None,
+                   help="0 < |vx| < 이 값인 명령을 내지 않는다: 0 또는 이 값으로 (예 0.3: nvidia 정책이 넘어지는 0.15~0.25 를 건너뜀)")
+    g.add_argument("--cmd-turn-stop", type=float, default=None, help="|wz| 가 이보다 크면 vx = 0, 제자리 회전 [rad/s] (예 0.4)")
+    g.add_argument("--cmd-arc-vx", type=float, default=None,
+                   help="돌아야 할 때 제자리 회전 대신 이 속도 이상으로 걸으며 돈다 [m/s] (예 0.43, 옆 공간 약 1.6 m 필요)")
     ap.add_argument("--torch-threads", type=int, default=2,
                     help="torch CPU 스레드 수 (기본 2, 0 = torch 기본값 = 코어 수). 입력이 (N, 235) 로 작아서 스레드가 많으면"
                          " Kit · Flow 와 CPU 를 다퉈 오히려 느려진다 (불 + 창: 24 스레드 10.9 ms → 2 스레드 0.3 ms)")
@@ -207,6 +224,10 @@ try:
         raise ValueError("--names 가 비었습니다")
     ARGS.robots = len(NAMES)
     SPAWNS = parse_spawns(ARGS.spawns, ARGS.robots)
+    SHAPE = dict(SMOOTH.get(ARGS.cmd_smooth, {}))
+    SHAPE.update({k: v for k in CmdShaper.KEYS
+                  if (v := getattr(ARGS, f"cmd_{k}")) is not None})
+    SHAPERS = [CmdShaper(**SHAPE) for _ in NAMES]
     CAM_RES = [parse_res(ARGS.cam_res_first)] + [parse_res(ARGS.cam_res)] * (ARGS.robots - 1)
 except ValueError as e:
     raise SystemExit(f"[Multi] 인자 오류: {e}")
@@ -451,6 +472,11 @@ class Go2Unit:
         self.crouch_s = 0.0
         self.gains_checked = False
         self.reset_requested = False
+        self.shaper = SHAPERS[idx - 1]
+        self.raw_cmd = (0.0, 0.0, 0.0)       # 마지막으로 받은 cmd_vel 그대로 (기록용)
+        self.gait = self.gait_contacts = None
+        self.tau_sub = []                    # 직전 정책 스텝의 물리 스텝별 (토크, 한계에 잘린 관절) (기록용)
+        self.contact_sub = []
         self.trail = deque(maxlen=INPLACE_TRAIL_LEN)      # 최근 똑바로 서 있던 (x, y, yaw), --fall-reset inplace 용
         self.robot = None
         self.trace = None
@@ -514,6 +540,8 @@ class Go2Unit:
         self.last_action = np.zeros(12, dtype=np.float32)
         self.base_command = self.initial_cmd.copy()
         self.target_sim = self.default_pos_sim.copy()
+        self.shaper.reset()
+        self.tau_sub, self.contact_sub = [], []
         if self.stand_gate is not None:
             self.stand_gate.reset()
 
@@ -536,6 +564,32 @@ class Go2Unit:
         tau = dc_motor_effort(self.target_sim, q, qd, TRAIN_STIFFNESS, TRAIN_DAMPING,
                               self.sat_sim, self.vlim_sim, self.train_effort_sim)
         self.robot.set_joint_efforts(tau.astype(np.float32))
+        if self.gait is not None:
+            want = TRAIN_STIFFNESS * (self.target_sim - q) - TRAIN_DAMPING * qd
+            self.tau_sub.append((tau, np.abs(want - tau) > 1e-3))
+
+    def gait_row(self, t, rtf, pos, R, lin_b, ang_b, grav, scan, action):
+        """--gait-log 한 줄. 토크는 직전 4 물리 스텝 중 절댓값이 가장 큰 값, 접촉은 그중 한 번이라도 닿음."""
+        roll, pitch, yaw = rpy_deg(R)
+        row = {"t": t, "rtf": rtf, "cmd_rx": self.holder.count, "x": float(pos[0]), "y": float(pos[1]), "z": float(pos[2]),
+               "roll_deg": roll, "pitch_deg": pitch, "yaw_deg": yaw, "tilt_deg": tilt_deg(grav[2])}
+        row.update(zip(("raw_vx", "raw_vy", "raw_wz"), self.raw_cmd))
+        row.update(zip(("cmd_vx", "cmd_vy", "cmd_wz"), (float(v) for v in self.base_command)))
+        row.update(zip(("vx_b", "vy_b", "vz_b", "wx_b", "wy_b", "wz_b"), (float(v) for v in (*lin_b, *ang_b))))
+        if scan is not None:                 # 스캔 = z - 바닥 - 0.5 → 몸과 바닥 사이 간격 [m]
+            row["clear_mean"], row["clear_min"] = float(np.mean(scan)) + 0.5, float(np.min(scan)) + 0.5
+        if self.contact_sub:
+            hit = np.any(np.array(self.contact_sub), axis=0)
+            row.update({f"contact_{f}": int(h) for f, h in zip(self.gait_feet, hit)})
+        if self.tau_sub:
+            tau = np.array([s[0] for s in self.tau_sub])[:, self.sim_to_pol]
+            peak = tau[np.argmax(np.abs(tau), axis=0), np.arange(12)]
+            row.update({f"tau_{j}": float(v) for j, v in zip(JOINTS, peak)})
+            row["tau_ratio_max"] = float(np.max(np.abs(peak) / self.train_effort_sim[self.sim_to_pol]))
+            row["tau_sat"] = int(np.any([s[1] for s in self.tau_sub]))
+        if action is not None:
+            row.update({f"act_{j}": float(v) for j, v in zip(JOINTS, action)})
+        return row
 
 
 class MultiRosIO:
@@ -563,7 +617,7 @@ class MultiRosIO:
                 st.transform.rotation.w = 1.0
                 statics.append(st)
             if mode == "ros":
-                self.node.create_subscription(Twist, f"/{u.ns}/cmd_vel", self._make_cb(u.holder), 10)
+                self.node.create_subscription(Twist, f"/{u.ns}/cmd_vel", self._make_cb(u), 10)
             self.node.create_subscription(Empty, f"/{u.ns}/reset_pose", self._make_reset_cb(u), 10)
             print(f"[ROS] {u.prim}: sub /{u.ns}/cmd_vel  pub /{u.ns}/odom"
                   + (f" /{u.ns}/scan ({u.lidar_frame}, 바닥 위 {ARGS.lidar_height:.2f} m)" if u.lidar else " (라이다 끔)")
@@ -579,9 +633,10 @@ class MultiRosIO:
             unit.reset_requested = True      # 물리 콜백에서 처리 (다음 정책 스텝)
         return cb
 
-    def _make_cb(self, holder):
+    def _make_cb(self, unit):
         def cb(msg):
-            holder.on_cmd(self.clock_fn(), msg.linear.x, msg.linear.y, msg.angular.z)
+            unit.raw_cmd = (float(msg.linear.x), float(msg.linear.y), float(msg.angular.z))
+            unit.holder.on_cmd(self.clock_fn(), msg.linear.x, msg.linear.y, msg.angular.z)
         return cb
 
     def spin(self, max_callbacks):
@@ -1022,6 +1077,14 @@ def main():
                 u.contacts = friction_utils.FootContacts(stage, feet, u.prim)
                 world.scene.add(u.feet)
             print(f"[Check] {u.ns} 발 미끄러짐 측정: {kind or '없음'} {feet}", flush=True)
+    if ARGS.gait_log:
+        for u in units:
+            feet, _kind = find_feet(stage, u.prim)
+            u.gait = GaitLog(os.path.expanduser(ARGS.gait_log), u.ns)
+            u.gait_feet = [next((f for f in FEET if f"{f}_" in p.split("/")[-1]), p.split("/")[-1]) for p in feet]
+            u.gait_contacts = friction_utils.FootContacts(stage, feet, u.prim) if feet else None
+            print(f"[Gait] {u.ns} 50 Hz 기록 → {u.gait.path} (발 {u.gait_feet})", flush=True)
+    print(f"[Multi] cmd_vel 다듬기: {units[0].shaper.describe()}", flush=True)
     world.reset()
     log_original_friction(stage, units)
     for u in units:
@@ -1161,7 +1224,20 @@ def main():
                 u.apply_dc_motor()
             perf.add("act", (pc() - t) * 1000.0)
 
+    rtf_win = []                              # (벽시계, 시뮬레이션 시각) 최근 1 s
+
+    def rtf_now(t_sim):
+        w = pc()
+        rtf_win.append((w, t_sim))
+        while len(rtf_win) > 2 and w - rtf_win[0][0] > 1.0:
+            rtf_win.pop(0)
+        dw = w - rtf_win[0][0]
+        return (t_sim - rtf_win[0][1]) / dw if dw > 0.2 else None
+
     def slip_step(step_size):
+        for u in units:
+            if u.gait_contacts is not None and not sim["first"]:
+                u.contact_sub.append(list(u.gait_contacts.update(step_size)))
         if ARGS.policy_check and not sim["first"]:
             for u in units:       # 디딤 중 발 미끄러짐: contact report 는 한 물리 스텝만 남아서 매 스텝 읽는다
                 if u.contacts is not None:
@@ -1175,6 +1251,7 @@ def main():
             # 1. 상태 읽기 (N 대)
             t = pc()
             live = []
+            rtf = rtf_now(now) if ARGS.gait_log else None
             for u in units:
                 if u.reset_requested:
                     u.reset_requested = False
@@ -1192,6 +1269,12 @@ def main():
                 u.crouch_s = (u.crouch_s + 0.02) if float(pos[2]) < 0.21 else 0.0
                 if float(grav[2]) > -0.25 or float(pos[2]) < 0.05 or u.crouch_s >= 2.0:
                     u.falls += 1
+                    why = fall_reasons(grav[2], pos[2], u.crouch_s)
+                    if u.gait is not None:
+                        u.gait.add(u.gait_row(now, rtf, pos, R_wb, lin_b, ang_b, grav, None, None))
+                        saved = u.gait.fall(u.falls, now, why, {"pos": [round(float(v), 3) for v in pos],
+                                                                "cmd": [round(float(v), 3) for v in u.base_command]})
+                        print(f"[Gait] {u.ns} 넘어짐 #{u.falls} 직전 3 s → {saved}", flush=True)
                     if ARGS.policy_check:
                         u.recorder.fell()
                     place, where = None, "시작 위치로"
@@ -1206,7 +1289,7 @@ def main():
                     print(f"[Multi] {u.ns} 넘어짐 #{u.falls}: t={sim['time']:.1f}s pos=({float(pos[0]):.2f}, "
                           f"{float(pos[1]):.2f}, {float(pos[2]):.2f}) cmd=({float(u.base_command[0]):.2f}, "
                           f"{float(u.base_command[2]):.2f}) → {u.ns} 만 {where} reset, cmd 0 "
-                          f"({ARGS.reset_hold:.1f}s)", flush=True)
+                          f"({ARGS.reset_hold:.1f}s), 원인: {' · '.join(why)}", flush=True)
                     u.holder.hold_zero(now, ARGS.reset_hold)
                     u.reset(place)
                     continue
@@ -1239,7 +1322,7 @@ def main():
                     elif ARGS.policy_check:
                         u.base_command = np.array(phase_at(now)[1], dtype=np.float32)
                     else:
-                        u.base_command = np.array(u.holder.get(now), dtype=np.float32)
+                        u.base_command = np.array(u.shaper.update(u.holder.get(now), physics_dt * decimation), dtype=np.float32)
                     obs[k] = np.concatenate([lin_b, ang_b, grav, u.base_command, jq - u.default_pos_pol, jqd,
                                              u.last_action, scan])
                 if OBS_OVERRIDE is not None:
@@ -1263,6 +1346,9 @@ def main():
                         a = a * blend
                     u.last_action = a
                     u.target_sim = (u.default_pos_pol + ACTION_SCALE * a)[u.pol_to_sim]
+                    if u.gait is not None:
+                        u.gait.add(u.gait_row(now, rtf, _pos, quat_to_rot_matrix(_q), lin_b, ang_b, _rest[0], scans[k], a))
+                        u.tau_sub, u.contact_sub = [], []
                     if ARGS.actuator == "pd":
                         u.robot.apply_action(ArticulationAction(joint_positions=u.target_sim))
                 perf.add("apply", (pc() - t) * 1000.0)
@@ -1521,6 +1607,9 @@ def main():
             write_check_results(units, partial=not sim.get("check_done"))
         for u in units:
             u.trace.close()
+            if u.gait is not None:
+                u.gait.close()
+                print(f"[Gait] {u.ns} {u.gait.rows}줄 → {u.gait.path}", flush=True)
             print(f"[Multi] 종료 {u.ns}: 지나간 길 {u.trace.rows}줄 → {u.trace.path}, 넘어짐 {u.falls}회", flush=True)
         print(f"[Multi] 성능 로그 {perf.rows}줄 → {perf.path}", flush=True)
         subs.clear()
