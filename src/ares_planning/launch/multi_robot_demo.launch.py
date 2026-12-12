@@ -95,6 +95,9 @@ def _setup(context):
     odom_tpl, base_tpl = lc("odom_frame"), lc("base_frame")
     domain = lc("ros_domain_id")
     stuck_timeout = float(lc("stuck_timeout"))
+    follower_params = os.path.expanduser(lc("follower_params"))      # 비우면 기본 yaml 만
+    if follower_params and not os.path.isfile(follower_params):
+        raise RuntimeError(f"follower_params 파일이 없습니다: {follower_params}")
     common = {"use_sim_time": sim}
 
     planning_cfg = PathJoinSubstitution([FindPackageShare("ares_planning"), "config", "path_planner.yaml"])
@@ -128,7 +131,8 @@ def _setup(context):
                  parameters=[planning_cfg, {**common, "map_yaml": "", "map_topic": "/map"}]),
             Node(package="ares_control", executable="path_follower", name="path_follower",
                  namespace=ns, output="screen",
-                 parameters=[control_cfg, {**common, "stuck_timeout": stuck_timeout}]),
+                 parameters=[control_cfg, *([follower_params] if follower_params else []),
+                             {**common, "stuck_timeout": stuck_timeout}]),
         ]
         if use_fake:
             actions.append(Node(package="ares_control", executable="fake_go2", name="fake_go2",
@@ -162,6 +166,8 @@ def generate_launch_description():
         DeclareLaunchArgument("stuck_timeout", default_value="10.0",
                               description="path_follower: 목표까지 직선 거리가 이 시간 [s] 동안 줄지 않으면 FAILED."
                                           " 처음에 목표에서 멀어지는 우회 경로는 정상인데도 FAILED 가 나므로 시험 때 늘린다"),
+        DeclareLaunchArgument("follower_params", default_value="",
+                              description="path_follower 파라미터를 덮어쓸 yaml (예: config/path_follower_nvidia.yaml)"),
         DeclareLaunchArgument("ros_domain_id", default_value="102",
                               description="이 launch 의 노드가 쓰는 ROS_DOMAIN_ID (기본 102)"),
         SetEnvironmentVariable("ROS_DOMAIN_ID", LaunchConfiguration("ros_domain_id")),

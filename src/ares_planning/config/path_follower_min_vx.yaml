@@ -1,0 +1,5 @@
+# path_follower 파라미터 덮어쓰기 (브리지 --cmd-smooth skip-only 와 함께): 목표 앞 감속 하한만. 나머지는 ares_control 기본 yaml.
+# 사용: multi_robot_demo.launch.py follower_params:=<이 파일>
+/**:
+  ros__parameters:
+    min_vx: 0.3                 # 목표 앞 감속 하한 [m/s] (기본 0.15: nvidia 정책이 넘어지는 0.15~0.25 m/s 구간에 들어간다)

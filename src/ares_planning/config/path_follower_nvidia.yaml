@@ -1,0 +1,7 @@
+# path_follower 파라미터 덮어쓰기 (nvidia 정책용): 여기 적은 값만 ares_control 기본 yaml 위에 덮인다. 노드 코드 · 기본 yaml 은 그대로.
+# 이유: nvidia 정책은 0.15~0.25 m/s 로 걸으면 평지에서도 넘어진다.
+# 사용: multi_robot_demo.launch.py follower_params:=<이 파일>
+/**:
+  ros__parameters:
+    min_vx: 0.3                 # 목표 앞 감속 하한 [m/s] (기본 0.15)
+    rotate_in_place_deg: 30.0   # 방향 차이가 이보다 크면 제자리 회전 (기본 60)

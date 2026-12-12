@@ -1,0 +1,8 @@
+# path_follower 파라미터 덮어쓰기 (브리지 --cmd-smooth skip-arc 와 함께). 나머지는 ares_control 기본 yaml.
+# 제자리 회전이 거의 안 나오게 한다. 더 크게 (180) 하면 뒤쪽 목표를 향해 돌지 못하고 멀어진다.
+# 유턴할 때 경로 옆으로 약 1.6 m 벗어난다: 벽 · 잔해 옆에서는 쓰지 말 것.
+/**:
+  ros__parameters:
+    min_vx: 0.3                  # 목표 앞 감속 하한 [m/s] (기본 0.15)
+    max_wz: 0.55                 # 최대 회전 속도 [rad/s]
+    rotate_in_place_deg: 120.0   # 방향 차이가 이보다 크면 제자리 회전 명령 (기본 60). 브리지 skip-arc 가 걷는 회전으로 바꾼다
