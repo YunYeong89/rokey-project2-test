@@ -134,8 +134,9 @@ def parse_args():
                     help="이전 동작: 정지 명령 (cmd=0) 이면 정책 출력을 0 으로 줄여 기본 관절각에 고정 (StandStillGate)."
                          " 기본은 끔 = 학습과 같이 정지 중에도 정책이 그대로 걷기 출력을 낸다")
     ap.add_argument("--no-stand-still", action="store_true", help=argparse.SUPPRESS)   # 옛 옵션: 이제 기본이라 무시
-    ap.add_argument("--clear-debris", choices=("spawn", "all", "bare"), default="spawn",
-                    help="spawn (기본): spawn 주변 1.55 m 잔해만 치운다. all: 무너진 잔해 · 넘어진 소품 · 콘크리트 덩어리를 모두 치운다"
+    ap.add_argument("--clear-debris", choices=("spawn", "low", "all", "bare"), default="spawn",
+                    help="spawn (기본): spawn 주변 1.55 m 잔해만 치운다. low: 거기에 더해 윗면이 라이다 높이 (--lidar-height) + 5 cm 보다 낮아 라이다에 안 보이는"
+                         " 잔해만 치운다 (Nav2 시험용, 큰 잔해는 남는다). all: 무너진 잔해 · 넘어진 소품 · 콘크리트 덩어리를 모두 치운다"
                          " (경로 추종만 시험할 때. 지도에 없는 I빔 · 슬래브에 막히지 않게)."
                          " bare: all + 바닥을 덮은 잔해 메시 (Rubble, 약 6.5 cm 울퉁불퉁) · 불씨 (Embers) 까지 치워 병원 원래 바닥만")
     ap.add_argument("--spawn-poses-out", default="~/ares_logs/spawn_poses.yaml",
@@ -808,9 +809,29 @@ def set_solver_iters(stage, u):
 
 def clear_spawn_debris(stage, spawn_xy, cam_xy):
     """원본처럼 밝은 조명은 줄이고, 모든 spawn (1.55 m) 과 처음 카메라 (1.35 m) 주변 잔해를 치운다.
-    --clear-debris all 이면 Collapse · OverturnedProps · Chunks 를 모두 치운다 (Rubble 바닥 · 불은 남긴다)."""
+    --clear-debris low 면 라이다 높이보다 낮은 잔해도, all 이면 Collapse · OverturnedProps · Chunks 를 모두 치운다 (Rubble 바닥 · 불은 남긴다)."""
     removed = []
     xf_cache = UsdGeom.XformCache()
+    bbox = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render, UsdGeom.Tokens.proxy])
+    low_top = ARGS.floor_z + ARGS.lidar_height + 0.05     # 꼭대기만 살짝 걸리는 조각 (윗면 0.31 m) 도 라이다에 거의 안 보여 부딪혔다
+
+    def is_low(prim):                # --clear-debris low: 윗면이 low_top 보다 낮음
+        box = bbox.ComputeWorldBound(prim).ComputeAlignedRange()
+        if box.IsEmpty():
+            return False
+        if float(box.GetMax()[2]) < low_top:
+            return True
+        top = -math.inf              # 기울어진 물체는 상자가 실제보다 높게 나온다 → 꼭짓점으로 다시 잰다
+        for p in Usd.PrimRange(prim, Usd.TraverseInstanceProxies()):
+            if p.IsA(UsdGeom.Mesh):
+                m = np.array(xf_cache.GetLocalToWorldTransform(p))
+                v = np.array(UsdGeom.Mesh(p).GetPointsAttr().Get() or np.empty((0, 3)), dtype=float).reshape(-1, 3)
+                if len(v):
+                    top = max(top, float((v @ m[:3, 2] + m[3, 2]).max()))
+            elif p.IsA(UsdGeom.Gprim):
+                return False         # 메시가 아닌 모양은 상자 결과를 따른다
+        return math.isfinite(top) and top < low_top
+
     to_remove = []
     for prim in stage.Traverse():
         pstr = str(prim.GetPath())
@@ -822,15 +843,15 @@ def clear_spawn_debris(stage, spawn_xy, cam_xy):
                     if isinstance(val, (int, float)) and val > 25.0:
                         inten.Set(float(val) * 0.06)
         elif (pstr.startswith("/World/Disaster/OverturnedProps/") or pstr.startswith("/World/Disaster/Collapse/")
-              or (ARGS.clear_debris in ("all", "bare") and pstr.startswith("/World/Disaster/Chunks/"))
-              or (ARGS.clear_debris == "bare" and (pstr.startswith("/World/Disaster/Rubble/")
+              or (ARGS.clear_debris in ("low", "all", "bare") and pstr.startswith("/World/Disaster/Chunks/"))
+              or (ARGS.clear_debris in ("low", "bare") and (pstr.startswith("/World/Disaster/Rubble/")
                                                    or pstr.startswith("/World/Disaster/Embers/")))):
             if prim.GetParent().GetName() in ("OverturnedProps", "Collapse", "Chunks", "Rubble", "Embers"):
                 t = xf_cache.GetLocalToWorldTransform(prim).ExtractTranslation()
                 tx, ty = float(t[0]), float(t[1])
                 near_spawn = any(math.hypot(tx - sx, ty - sy) < 1.55 for sx, sy in spawn_xy)
                 near_cam = cam_xy is not None and math.hypot(tx - cam_xy[0], ty - cam_xy[1]) < 1.35
-                if near_spawn or near_cam or ARGS.clear_debris in ("all", "bare"):
+                if near_spawn or near_cam or ARGS.clear_debris in ("all", "bare") or (ARGS.clear_debris == "low" and is_low(prim)):
                     to_remove.append(prim.GetPath())
     for rp in to_remove:
         stage.RemovePrim(rp)
