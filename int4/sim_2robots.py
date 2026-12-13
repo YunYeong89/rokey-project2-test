@@ -16,7 +16,7 @@ ap.add_argument("--spawns", default="3.4,1.25,176;8.0,-1.6,180", help="robot1;ro
 ap.add_argument("--people", default="", help="생존자 x,y,yaw[도];... (비우면 test1 기본 3명)")
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
-ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2)")
+ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
 A = ap.parse_args()
 sys.path[:0] = [str(HERE), str(SCRIPTS)]; sys.argv = [sys.argv[0]] + (["--headless"] if A.headless else [])
@@ -133,6 +133,35 @@ def graph(cam, lidars):
     og.Controller.edit({"graph_path": "/Int4", "evaluator_name": "execution"}, {K.CREATE_NODES: nodes, K.SET_VALUES: vals, K.CONNECT: con})
 
 
+class CamGuard:
+    """창을 띄우면 뷰포트에서 앞 카메라를 골라 마우스로 움직일 수 있다. 그러면 깊이 · 사람 위치가 통째로 틀어져 가짜 벽이 생긴다 → 잠그고, 그래도 움직이면 제자리로"""
+    def __init__(self, stage, prim):
+        from pxr import Sdf, UsdGeom
+        self.stage, self.x = stage, UsdGeom.Xformable(prim); prim.CreateAttribute("omni:kit:cameraLock", Sdf.ValueTypeNames.Bool).Set(True)
+        self.order = self.x.GetXformOpOrderAttr().Get(); self.ops = [(o.GetAttr(), o.Get()) for o in self.x.GetOrderedXformOps()]; self.home = self.x.GetLocalTransformation()
+
+    def check(self):
+        if Gf.IsClose(self.x.GetLocalTransformation(), self.home, 1e-3): return False
+        from pxr import Usd
+        with Usd.EditContext(self.stage, self.stage.GetSessionLayer()):        # 창에서 바꾼 값보다 위 층에 써야 되돌아간다
+            self.x.GetXformOpOrderAttr().Set(self.order); [at.Set(v) for at, v in self.ops]
+        print("[CAM] 앞 카메라가 움직여져 있어 제자리로 되돌림", flush=True); return True
+
+
+class SecondWindow:
+    """robot2 전용 창. 로봇 센서 카메라가 아니라 보기 전용 카메라라서 마우스로 움직여도 탐색에 영향이 없다"""
+    def __init__(self, stage):
+        from omni.kit.viewport.utility import create_viewport_window, get_active_viewport_window
+        from pxr import UsdGeom
+        self.cam = "/World/View_robot2"; c = UsdGeom.Camera.Define(stage, self.cam); c.CreateFocalLengthAttr(18.0); c.CreateClippingRangeAttr(Gf.Vec2f(0.05, 1000.0)); self.eye = None
+        main = get_active_viewport_window(); self.main = main.viewport_api
+        self.win = create_viewport_window("robot2", width=W // 2 * 2, height=H + 40, position_x=60, position_y=60, camera_path=self.cam); self.api = self.win.viewport_api; self.api.resolution = (W, H)
+        for _ in range(3): app.update()
+        try: self.win.move_to_new_os_window()
+        except Exception as e: print(f"[VIEW] robot2 창을 따로 떼지 못해 Isaac 창 안에 둔다: {e}", flush=True)
+        print("[VIEW] 창 2개: Isaac 기본 화면 = robot1, 'robot2' 창 = robot2", flush=True)
+
+
 class Ros:
     def __init__(self, robots):
         import rclpy
@@ -178,6 +207,19 @@ class Ros:
         m.angle_max = math.pi - m.angle_increment; m.range_min = 0.2; m.range_max = 12.0; m.scan_time = 0.1; m.ranges = rng.tolist(); self.scan.publish(m)
 
 
+def follow(sq, view, who, r1, r2, eye):
+    """보기용 카메라의 다음 (눈, 목표). 벽 · 천장 뒤로 넘어가면 앞으로 당긴다"""
+    if view.startswith("fix:"): c = np.array(list(map(float, view[4:].split(",")))); e, tg = c[:3], c[3:]
+    elif view == "both":
+        tg = (r1.pos + r2.pos) / 2; e = tg + [3.2, -2.2, 1.9]; e[0] = min(e[0], 9.0); e[1] = max(e[1], -1.8)
+    else: f = np.array([math.cos(who.yaw), math.sin(who.yaw), 0]); e = who.pos - 2.4 * f + [0, 0, 1.4]; tg = who.pos + 0.8 * f
+    o = tg + [0, 0, 0.3] if view == "both" else who.pos + [0, 0, 0.45]; v = e - o; L = float(np.linalg.norm(v)); v = v / L
+    hit = sq.sweep_sphere_closest(0.12, tuple(map(float, o)), tuple(map(float, v)), L) if view[:4] != "fix:" else {"hit": False}
+    if hit["hit"]: e = o + v * max(0.5, hit["distance"] - 0.05)
+    al = 1.0 if eye is None or np.linalg.norm(e - eye[0]) > 5 else 0.06
+    return (e, tg) if eye is None else (eye[0] + al * (e - eye[0]), eye[1] + max(al, 0.12) * (tg - eye[1]))
+
+
 def main():
     T1.enable_extension("isaacsim.ros2.bridge"); T1.enable_extension("isaacsim.sensors.rtx"); app.update()
     root = T1.get_assets_root_path(); ctx = omni.usd.get_context(); ctx.open_stage(T1.HOSPITAL_USD)
@@ -201,7 +243,9 @@ def main():
         _, p = omni.kit.commands.execute("IsaacSensorCreateRtxLidar", path="/Lidar360", parent=r.path + "/base", config="Slamtec_RPLIDAR_S2E", translation=Gf.Vec3d(0, 0, 0.14))
         lid[r.ns] = rep.create.render_product(str(p.GetPath()), resolution=(128, 128), render_vars=["GenericModelOutput", "RtxSensorMetadata"]).path
     world.reset(); graph(cam, lid)
+    guard = CamGuard(stage, cam.prim)
     for r in robots: r.ready()
+    win2 = SecondWindow(stage) if A.view == "split" and not A.headless else None
     world.add_physics_callback("int4", lambda _dt: [r.physics() for r in robots]); world.play(); world.step(render=True)
     for r in robots: r.read()
     from omni.physx import get_physx_scene_query_interface
@@ -211,6 +255,7 @@ def main():
     print("[READY] 로봇 2대 준비", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
     while app.is_running():
         world.step(render=True); k += 1
+        if k % 10 == 0: guard.check()
         if not world.is_playing(): continue
         t = sim_t(); now = world.current_time
         for r in robots:
@@ -227,15 +272,8 @@ def main():
             if np.abs(r2.cmd).max() > 0.05: who = r2; keep = t
             elif t - keep > 3: who = r1
         elif view in ("robot1", "robot2"): who = r1 if view == "robot1" else r2
-        if view.startswith("fix:"): c = np.array(list(map(float, view[4:].split(",")))); e, tg = c[:3], c[3:]
-        elif view == "both":
-            tg = (r1.pos + r2.pos) / 2; e = tg + [3.2, -2.2, 1.9]; e[0] = min(e[0], 9.0); e[1] = max(e[1], -1.8)
-        else: f = np.array([math.cos(who.yaw), math.sin(who.yaw), 0]); e = who.pos - 2.4 * f + [0, 0, 1.4]; tg = who.pos + 0.8 * f
-        o = tg + [0, 0, 0.3] if view == "both" else who.pos + [0, 0, 0.45]; v = e - o; L = float(np.linalg.norm(v)); v = v / L          # 벽 · 천장 뒤로 넘어가면 앞으로 당긴다
-        hit = sq.sweep_sphere_closest(0.12, tuple(map(float, o)), tuple(map(float, v)), L) if view[:4] != "fix:" else {"hit": False}
-        if hit["hit"]: e = o + v * max(0.5, hit["distance"] - 0.05)
-        al = 1.0 if eye is None or np.linalg.norm(e - eye[0]) > 5 else 0.06
-        eye = (e, tg) if eye is None else (eye[0] + al * (e - eye[0]), eye[1] + max(al, 0.12) * (tg - eye[1])); set_camera_view(eye=eye[0], target=eye[1])
+        eye = follow(sq, view, who, r1, r2, eye); set_camera_view(eye=eye[0], target=eye[1], **({"viewport_api": win2.main} if win2 else {}))
+        if win2: win2.eye = follow(sq, view, r2, r1, r2, win2.eye); set_camera_view(eye=win2.eye[0], target=win2.eye[1], camera_prim_path=win2.cam, viewport_api=win2.api)
         if now - log_t > 5:
             wt = time.time(); print(f"[SIM] t={t:.0f} RTF={(now-last_s)/(wt-last_w):.2f} " + " | ".join(f"{r.ns} ({r.pos[0]:.2f},{r.pos[1]:.2f}) cmd=({r.cmd[0]:.2f},{r.cmd[1]:.2f},{r.cmd[2]:.2f}) 넘어짐 {r.falls}" for r in robots), flush=True); log_t = now; last_w, last_s = wt, now
         if not A.no_cap:
