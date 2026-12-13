@@ -301,7 +301,7 @@ elif kind == "planner":
                 k, i = n; q, s = W.loops[k]; far = 3.0 + 2.0 * self.skips; tot = s[-1]
                 while far < min(tot, 3.0 + 2.0 * self.skips + JUMP):
                     g = W.ahead(k, i, far); wall = W.d[W.ij(g)] < 1.3
-                    if wall and self._seen(*g) < SEEN and h(g[0] - rx, g[1] - ry) > 1.2 and all(h(g[0] - a, g[1] - b) > 1.0 for a, b in self.trail_): break          # 벽이 없는 구간 (탐색 범위의 끝), 카메라로 이미 다 본 구간, 이미 들른 자리는 건너뛴다
+                    if (wall and self._seen(*g) < SEEN or W.open_at(g)) and h(g[0] - rx, g[1] - ry) > 1.2 and all(h(g[0] - a, g[1] - b) > 1.0 for a, b in self.trail_): break          # 벽이 없는 구간 (탐색 범위의 끝), 카메라로 이미 다 본 구간, 이미 들른 자리는 건너뛴다
                     far += 1.0
                 else:
                     self.done_at.append(q[::10]); rest = [(e, j) for j, (c, t) in enumerate(W.loops) if t[-1] >= 12 and j != k and not any(np_min(c, o) < 0.5 for o in self.done_at) for e in [np_min(c, M.np.array([[rx, ry]]))]]
