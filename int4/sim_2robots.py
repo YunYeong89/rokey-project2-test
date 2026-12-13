@@ -13,7 +13,8 @@ HERE = Path(__file__).resolve().parent; SCRIPTS = HERE.parent / "isaacpjt" / "sc
 ap = argparse.ArgumentParser()
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--no-rgb", action="store_true"); ap.add_argument("--no-people", action="store_true")
 ap.add_argument("--spawns", default="3.4,1.25,176;8.0,-1.6,180", help="robot1;robot2 의 x,y,yaw[도]")
-ap.add_argument("--people", default="", help="생존자 x,y,yaw[도];... (비우면 test1 기본 3명)")
+ap.add_argument("--people", default="", help="생존자 x,y,yaw[도][,자세];... 자세: stand (기본), side (옆으로 누움), prone (엎드림). 비우면 test1 기본 3명")
+ap.add_argument("--people-light", choices=("on", "off"), default="on", help="사람 위 조명: on = 지금까지와 같음 (test1 fc440aa), off = 없음 (test1 36b0a7d)")
 ap.add_argument("--people-solid", choices=("on", "off"), default="on", help="사람에게 충돌 모양을 붙인다 (off = 12/13 낮까지의 상태: 광선 라이다에 안 보임)")
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
 ap.add_argument("--lidar1", choices=("rtx", "ray"), default="ray", help="robot1 라이다: rtx (test1 원래 값) 또는 ray (기본, 광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
@@ -236,6 +237,53 @@ def follow(sq, view, who, r1, r2, eye):
     return (e, tg) if eye is None else (eye[0] + al * (e - eye[0]), eye[1] + max(al, 0.12) * (tg - eye[1]))
 
 
+POSE = {"stand": (0.0, 0.0), "side": (90.0, 0.0), "prone": (0.0, 90.0)}      # (rotY, rotX) [도]. 모델은 서서 -Y 를 본다 → X 로 90도 = 엎드림, Y 로 90도 = 옆으로 누움. test1 36b0a7d 는 두 이름이 서로 바뀌어 있다
+
+
+def fold_arms(mount):
+    """모델은 두 팔을 옆으로 벌린 자세라 옆으로 눕히면 팔 하나로 서서 몸이 0.9 m 떠 있다 → 아래쪽 (왼) 팔은 앞으로, 위쪽 (오른) 팔은 몸 옆으로 내린다.
+    팔 뼈에 달린 점만 어깨를 축으로 돌린다 (뼈대 애니메이션은 쓰지 않으므로 점을 바꾸면 그대로 보이고, 충돌 모양도 같은 점으로 만들어진다)"""
+    from pxr import Usd, UsdGeom, UsdSkel, Vt
+    R = [q for q in Usd.PrimRange(mount)]; sk = next(UsdSkel.Skeleton(q) for q in R if q.IsA(UsdSkel.Skeleton)); J = list(sk.GetJointsAttr().Get()); B = sk.GetBindTransformsAttr().Get(); n = 0
+    def rot(axis, deg): return np.array(Gf.Matrix3d(Gf.Rotation(Gf.Vec3d(*axis), deg)))      # 행 벡터: p' = p @ M  # noqa: E704
+    arms = []
+    for name, M in (("L_Upperarm", rot((0, 0, 1), -80)), ("R_Upperarm", rot((0, 1, 0), -75))):      # 왼팔 +X → -Y (앞), 오른팔 -X → -Z (아래)
+        k = next(i for i, q in enumerate(J) if q.endswith("/" + name)); arms.append((np.array([i for i, q in enumerate(J) if q == J[k] or q.startswith(J[k] + "/")]), np.array(B[k].ExtractTranslation()), M))
+    for q in R:
+        if not q.IsA(UsdGeom.Mesh): continue
+        b = UsdSkel.BindingAPI(q); I, Wt = b.GetJointIndicesPrimvar(), b.GetJointWeightsPrimvar(); m = UsdGeom.Mesh(q); P = m.GetPointsAttr().Get()
+        if not P or not I or I.Get() is None: continue
+        P = np.array(P, float); e = I.GetElementSize(); idx = np.array(I.Get()); w = np.array(Wt.Get(), float)
+        if len(idx) != len(P) * e: continue                                  # 통째로 한 뼈에 달린 것 (눈 등)
+        own = b.GetJointsAttr().Get(); idx = np.array([J.index(x) for x in own])[idx] if own else idx
+        idx, w = idx.reshape(-1, e), w.reshape(-1, e); G = np.array(b.GetGeomBindTransformAttr().Get() or Gf.Matrix4d(1.0)); X = P @ G[:3, :3] + G[3, :3]; Y = X.copy(); N = m.GetNormalsAttr().Get(); fv = np.array(m.GetFaceVertexIndicesAttr().Get()); N = None if not N else np.array(N, float)
+        for ids, c, M in arms:
+            a = (w * np.isin(idx, ids)).sum(1, keepdims=True); Y += a * ((X - c) @ M + c - X)
+            if N is not None and len(N) in (len(P), len(fv)): k = a if len(N) == len(P) else a[fv]; N = N * (1 - k) + (N @ M) * k
+        m.GetPointsAttr().Set(Vt.Vec3fArray.FromNumpy(((Y - G[3, :3]) @ np.linalg.inv(G[:3, :3])).astype(np.float32))); n += 1
+        if N is not None: m.GetNormalsAttr().Set(Vt.Vec3fArray.FromNumpy((N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-6)).astype(np.float32)))
+        m.CreateExtentAttr().Set(UsdGeom.PointBased.ComputeExtent(m.GetPointsAttr().Get()))
+    return n
+
+
+def spawn_people(stage, root, text):
+    """사람을 자세대로 놓고 바닥에 닿게 한다 (방법은 test1 36b0a7d 의 spawn_hospital_people 참고). 자세가 있는 누운 사람의 x,y 는 발 자리, 방향은 yaw"""
+    from pxr import Usd, UsdGeom
+    UsdGeom.Xform.Define(stage, "/World/HospitalPeople"); out = []
+    for i, p in enumerate(text.split(";")):
+        f = p.split(","); x, y, yaw = map(float, f[:3]); pose = f[3].strip() if len(f) > 3 else "stand"; ry, rx = POSE[pose]
+        m = UsdGeom.Xform.Define(stage, f"/World/HospitalPeople/Person_{i+1}"); t = m.AddTranslateOp(); t.Set(Gf.Vec3d(x, y, 0)); m.AddRotateZOp().Set(yaw); m.AddRotateYOp().Set(ry); m.AddRotateXOp().Set(rx)
+        if not stage.DefinePrim(f"{m.GetPath()}/Character").GetReferences().AddReference(f"{root.rstrip('/')}/{T1.PERSON_ASSET_REL}"): print(f"[PEOPLE] {i+1} 번 사람 파일을 못 불러옴", flush=True); continue
+        if pose == "side": fold_arms(m.GetPrim())
+        V = []
+        for q in Usd.PrimRange(m.GetPrim()):
+            if q.IsA(UsdGeom.Mesh) and UsdGeom.Mesh(q).GetPointsAttr().Get(): M = np.array(UsdGeom.Xformable(q).ComputeLocalToWorldTransform(Usd.TimeCode.Default())); V.append(np.array(UsdGeom.Mesh(q).GetPointsAttr().Get(), float) @ M[:3, :3] + M[3, :3])
+        V = np.concatenate(V); t.Set(Gf.Vec3d(x, y, -float(np.percentile(V[:, 2], 3) if pose == "side" else V[:, 2].min())))      # 경계 상자는 팔 벌린 크기라 쓰지 않는다. 옆으로 누우면 앞으로 뻗은 손이 몸보다 조금 낮아 몸 기준으로 맞춘다
+        if A.people_light == "on": L = UsdLux.SphereLight.Define(stage, f"/World/HospitalPeople/Light_{i+1}"); L.CreateRadiusAttr(0.15); L.CreateIntensityAttr(4000.0); UsdGeom.Xformable(L.GetPrim()).AddTranslateOp().Set(Gf.Vec3d(x, y, 2.2))      # fc440aa 와 같은 조명
+        out.append((x, y, pose, np.round(V.max(0) - V.min(0), 2).tolist()))
+    return out
+
+
 def solid_people(stage):
     """사람 캐릭터에는 충돌 모양이 없어 광선 라이다에 안 보이고 로봇이 뚫고 지나간다 (E13) → 보이는 메시 그대로 움직이지 않는 충돌 모양을 붙인다"""
     from pxr import Usd, UsdGeom; n = 0
@@ -252,8 +300,8 @@ def main():
     for _ in range(5): app.update()
     stage = ctx.get_stage(); print(f"[SCENE] {T1.prune_hospital_scene(stage)} 개 끔 (원본과 같은 정리)", flush=True)
     if not A.no_people:
-        if A.people: T1.HOSPITAL_PEOPLE_SPAWNS = tuple((f"Person_{i+1}", *map(float, p.split(",")[:2]), 0.0, float(p.split(",")[2])) for i, p in enumerate(A.people.split(";")))
-        print("[PEOPLE]", T1.spawn_hospital_people(stage, root), [(round(p[1], 2), round(p[2], 2)) for p in T1.HOSPITAL_PEOPLE_SPAWNS], flush=True)
+        if A.people: print("[PEOPLE]", spawn_people(stage, root, A.people), flush=True)
+        else: print("[PEOPLE]", T1.spawn_hospital_people(stage, root), [(round(p[1], 2), round(p[2], 2)) for p in T1.HOSPITAL_PEOPLE_SPAWNS], flush=True)
         if A.people_solid == "on": solid_people(stage)
     world = World(stage_units_in_meters=1.0, physics_dt=1 / 200, rendering_dt=1 / 50)
     robots = [Robot(i + 1, tuple(map(float, s.split(",")))) for i, s in enumerate(A.spawns.split(";"))]

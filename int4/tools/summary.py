@@ -2,10 +2,23 @@
 """전체 시나리오 로그 → 표 한 줄씩. summary.py "사람들(x,y,yaw;...)"=<run폴더> ...   (사람 자리는 정답. 후보가 정답에서 1.2 m 안이면 찾은 것)"""
 import csv, math, re, sys
 from pathlib import Path
+
+
+def body(p):
+    """"x,y,방향[,자세]" → 몸의 두 끝 (발, 머리). 서 있으면 한 점. 누운 사람은 발에서 머리까지 1.6 m (sim_2robots.py POSE 와 같은 방향)"""
+    f = p.split(","); x, y = float(f[0]), float(f[1]); a = math.radians(float(f[2])) if len(f) > 2 else 0.0; pose = f[3].strip() if len(f) > 3 else "stand"
+    u = {"side": (math.cos(a), math.sin(a)), "prone": (math.sin(a), -math.cos(a))}.get(pose, (0.0, 0.0)); return x, y, 1.6 * u[0], 1.6 * u[1]
+
+
+def dist(g, c):
+    """점 c 에서 몸까지 거리"""
+    x, y, u, v = g; n = u * u + v * v; k = min(1.0, max(0.0, ((c[0] - x) * u + (c[1] - y) * v) / n)) if n else 0.0; return math.hypot(x + k * u - c[0], y + k * v - c[1])
+
+
 print("| 주행 | 끝난 상태 | 찾은 사람 | 잘못 찾음 | 지원 성공 | 걸린 시간 (시뮬) | 넘어짐 | 끼임 (10초 넘게 못 움직임) | 관제 양보 · 대기 | 프로세스 재시작 | RTF 평균 (최저) |\n|---|---|---|---|---|---|---|---|---|---|---|")
 for a in sys.argv[1:]:
-    ppl, d = a.split("="); d = Path(d).expanduser(); G = [tuple(map(float, p.split(",")[:2])) for p in ppl.split(";")]; nav = (d / "nav.log").read_text(errors="ignore"); br = (d / "bridge.log").read_text(errors="ignore")
-    ev = [l for l in nav.splitlines() if "[mission_fsm]" in l]; C = [(float(x), float(y)) for x, y in re.findall(r"후보 \d+ \((-?[\d.]+), (-?[\d.]+)\) 신뢰도", br)]; hit = {i for i, g in enumerate(G) if any(math.dist(g, c) < 1.2 for c in C)}; bad = sum(all(math.dist(g, c) >= 1.2 for g in G) for c in C)
+    ppl, d = a.split("="); d = Path(d).expanduser(); G = [body(p) for p in ppl.split(";")]; nav = (d / "nav.log").read_text(errors="ignore"); br = (d / "bridge.log").read_text(errors="ignore")
+    ev = [l for l in nav.splitlines() if "[mission_fsm]" in l]; C = [(float(x), float(y)) for x, y in re.findall(r"후보 \d+ \((-?[\d.]+), (-?[\d.]+)\) 신뢰도", br)]; hit = {i for i, g in enumerate(G) if any(dist(g, c) < 1.2 for c in C)}; bad = sum(all(dist(g, c) >= 1.2 for g in G) for c in C)
     t = [float(re.search(r"\[(\d+\.\d+)\]", l)[1]) for l in ev if "임무 시작" in l or "임무 종료" in l]; R = [r for r in csv.DictReader(open(d / "trace.csv"))]; W = [(float(r["wall"]), float(r["t"])) for r in R if r["robot"] == "robot1"]; sim = lambda w: min(W, key=lambda q: abs(q[0] - w))[1]  # noqa: E731
     end = re.search(r"임무 종료 \((\w+)\)", nav); sup = len(set(re.findall(r"요구조자 (\d+) 물자 지원 도착", nav))); dur = sim(t[1]) - sim(t[0]) if len(t) > 1 else 0
     stuck = 0                       # 움직이라는 명령이 있는데 10초 동안 0.3 m 안에 머문 횟수
