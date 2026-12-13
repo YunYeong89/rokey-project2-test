@@ -12,7 +12,7 @@
    /robot2/navigate 도 여기서 받아 Nav2 (/robot2/nav2_navigate) 로 넘긴다: 목표가 가구 틈이면 몸이 들어가는 가장 가까운 자리로 바꾼다.
 4) /map → /map_web (1 Hz, Nav2 · 관제용), /map_ui (5초, 웹용). /explorer_path → /robot1/plan (웹 경로 표시)
 """
-import argparse, json, math, os, threading, time
+import argparse, array, json, math, os, threading, time
 from collections import deque
 import cv2, numpy as np, rclpy
 from action_msgs.msg import GoalStatus
@@ -20,7 +20,7 @@ from clean_map import clean
 from ares_interfaces.msg import VictimCandidate
 from geometry_msgs.msg import Twist
 from nav2_msgs.action import NavigateToPose
-from nav_msgs.msg import OccupancyGrid, Odometry, Path
+from nav_msgs.msg import MapMetaData, OccupancyGrid, Odometry, Path
 from rclpy.action import ActionClient, ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
@@ -28,11 +28,12 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data as Q
 from sensor_msgs.msg import Image
 from std_msgs.msg import Bool, String
+from tf2_msgs.msg import TFMessage
 
 BOX = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(",")))
 LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 ap = argparse.ArgumentParser(); ap.add_argument("--min-conf", type=float, default=0.6); ap.add_argument("--min-hits", type=int, default=4); ap.add_argument("--merge", type=float, default=2.0)
-ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--map-hz", type=float, default=1.0); ap.add_argument("--stuck", type=float, default=10.0); ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지"); A, ros = ap.parse_known_args()
+ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--map-hz", type=float, default=1.0); ap.add_argument("--stuck", type=float, default=10.0); ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지"); ap.add_argument("--slam-on", action="store_true", help="robot1 위치를 SLAM 의 map → robot1/odom 으로 고쳐 쓴다"); A, ros = ap.parse_known_args()
 
 
 class Bridge(Node):
@@ -48,6 +49,8 @@ class Bridge(Node):
         sub(Path, "/robot2/plan", lambda m: setattr(self, "plan2", [(p.pose.position.x, p.pose.position.y) for p in m.poses]))
         sub(String, "/mission/state", self.on_state); sub(String, "/detected_people", self.on_people, LATCH); sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
         sub(OccupancyGrid, "/map", lambda m: setattr(self, "map", m), LATCH); sub(Path, "/explorer_path", lambda m: self.mode == "explore" and self.planp.publish(m), LATCH)
+        self.T = (0.0, 0.0, 0.0)
+        if A.slam_on: sub(TFMessage, "/tf", self.on_tf, 50)
         self.create_timer(1 / A.map_hz, self.relay_map, callback_group=cb); self.create_timer(0.1, self.tick, callback_group=cb); self.create_timer(0.5, self.send_people, callback_group=cb)
         ActionServer(self, NavigateToPose, "/robot1/navigate", execute_callback=self.execute, cancel_callback=lambda _h: CancelResponse.ACCEPT, callback_group=cb); self.set_mode("stop")
         self.nav2 = ActionClient(self, NavigateToPose, "/robot2/nav2_navigate", callback_group=cb); self.cur2 = None
@@ -63,7 +66,11 @@ class Bridge(Node):
         if self.mode != "stop" and self.xy: self.unstick()
 
     def on_odom1(self, m):
-        q = m.pose.pose.orientation; self.xy = (m.pose.pose.position.x, m.pose.pose.position.y); self.yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
+        q = m.pose.pose.orientation; p = m.pose.pose.position; a, b, c = self.T; self.xy = (a + p.x * math.cos(c) - p.y * math.sin(c), b + p.x * math.sin(c) + p.y * math.cos(c)); self.yaw = c + math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
+
+    def on_tf(self, m):
+        for x in m.transforms:
+            if x.child_frame_id == "robot1/odom" and x.header.frame_id == "map": t, q = x.transform.translation, x.transform.rotation; self.T = (t.x, t.y, 2 * math.atan2(q.z, q.w))
 
     def unstick(self):
         """이동 중인데 A.stuck 초 동안 0.25 m 안에 머물고 돌지도 못하면 잔해에 걸린 것 → 2.5 초 동안 뒤 · 왼뒤 · 오른뒤 · 앞으로 번갈아 힘껏 뺀다"""
@@ -76,9 +83,14 @@ class Bridge(Node):
         if turned > 0.6: self.still = (t, self.still[1], self.yaw); return
         if t - self.still[0] > A.stuck: self.esc = t + 2.5; self.get_logger().warn(f"정찰로봇이 ({self.xy[0]:.1f}, {self.xy[1]:.1f}) 에서 {A.stuck:.0f}초 못 움직임 → 몸 빼기 {self.moves % 4 + 1}")
 
+    def fence(self, m, e=0.4):
+        """Nav2 · 관제용 지도: 탐색 범위 밖을 벽으로 (먼 벽을 지운 장면이라 건물 밖으로 돌아가는 길이 생긴다). 웹에 보이는 지도는 그대로"""
+        i = m.info; a = np.array(m.data, np.int8).reshape(i.height, i.width); X = i.origin.position.x + (np.arange(i.width) + .5) * i.resolution; Y = i.origin.position.y + (np.arange(i.height) + .5) * i.resolution
+        a[:, (X < BOX[0] - e) | (X > BOX[1] + e)] = 100; a[(Y < BOX[2] - e) | (Y > BOX[3] + e)] = 100; o = OccupancyGrid(); o.header, o.info = m.header, MapMetaData(**{k: getattr(i, k) for k in ("map_load_time", "resolution", "width", "height", "origin")}); o.data = array.array("b", a.tobytes()); return o
+
     def relay_map(self):
         if self.map is not None:
-            m, self.map = clean(self.map), None; self.grid = m; self.mapp.publish(m); a = np.array(m.data, np.int8) >= 0; t = time.time()
+            m, self.map = clean(self.map), None; self.grid = self.fence(m); self.mapp.publish(self.grid); a = np.array(m.data, np.int8) >= 0; t = time.time()
             # 웹용 (/map_ui): 5초에 한 번, 본 넓이가 1 m2 넘게 바뀌었을 때만 (웹이 받을 때마다 이벤트 한 줄을 남긴다). 웹은 map_load_time 이 같으면 같은 지도로 보고 다시 그리지 않는다
             if self.ui is None or (t - self.ui[0] > 5 and (a.size != self.ui[1].size or np.count_nonzero(a != self.ui[1]) * m.info.resolution ** 2 > 1)): self.ui = (t, a); m.info.map_load_time = self.get_clock().now().to_msg(); self.uip.publish(m)
 

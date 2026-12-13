@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """test1 노드를 원본 그대로 불러와 로봇 이름 · 일시정지만 덧붙여 실행한다 (원본 파일은 고치지 않는다).
 
-    t1_nodes.py mapper|planner|controller|people [원본 인자...] --ros-args -r ...
+    t1_nodes.py mapper|planner|controller|people [원본 인자...] --ros-args -r ...      (mapper --slam-on: run.py --slam on 용)
 덧붙인 것
   - 저장 위치: 원본은 저장소의 ares_maps/ 를 덮어쓴다 → INT4_OUT/ares_maps (팀 지도 파일을 지키려고)
   - planner, controller: /robot1/explore_enable (Bool) 이 false 면 쉰다. 쉬는 동안 '막힘' · '시간 초과' 시계도 멈춘다
   - planner: 탐색 범위 INT4_BOUNDS (x최소,x최대,y최소,y최대). test1 장면은 먼 벽을 지워 건물 밖으로 나갈 수 있어 남쪽 -5.5 → -2.2, 서쪽 -17.5 → -11.5 (벽 안쪽) 로 좁혔다
   - planner: 지도가 다 차면 카메라가 아직 못 본 곳을 골라 순찰하고, 다 보면 /planner/explore_done 을 낸다
 """
-import json, os, sys
+import array, json, os, sys, time
 import cv2
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "isaacpjt" / "scripts"))
-kind = sys.argv.pop(1); OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))); OUT.mkdir(parents=True, exist_ok=True)
+kind = sys.argv.pop(1); SLAM_ON = "--slam-on" in sys.argv; SLAM_ON and sys.argv.remove("--slam-on"); OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))); OUT.mkdir(parents=True, exist_ok=True)
 from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
 from std_msgs.msg import Bool, String  # noqa: E402
 sys.path.insert(0, str(HERE)); from clean_map import clean  # noqa: E402
@@ -33,6 +33,64 @@ class Pausable:
 
 if kind == "mapper":
     import lightweight_depth_mapper as M
+
+    class Mapper(M.LightweightFusion2DMapper):
+        """원본은 센서 시각의 위치가 아직 안 왔으면 최신 위치를 대신 쓴다 → 돌 때 0.02초만 어긋나도 비스듬한 가짜 벽이 생기고, 깊이 층은 지워지지 않아 통로가 막힌다.
+        그 시각의 위치가 올 때까지 잠깐 (0.3초까지) 기다리고, 그래도 없으면 그 프레임을 버린다"""
+        n_ok = n_wait = n_drop = 0
+
+        def _lookup_tf_at(self, target, source, stamp):
+            t = M.Time.from_msg(stamp); t0 = time.time(); first = True
+            while time.time() - t0 < 0.3:
+                try:
+                    r = self._tf_buffer.lookup_transform(target, source, t); self.n_ok += 1; self.n_wait += not first; return r
+                except M.TransformException: first = False; time.sleep(0.004)
+            self.n_drop += 1
+            if self.n_drop % 50 == 1: self.get_logger().warn(f"그 시각의 위치가 안 와서 버린 프레임 {self.n_drop} (기다려서 쓴 것 {self.n_wait}, 쓴 것 {self.n_ok})")
+            return None
+    if SLAM_ON:
+        class _NoTF:            # map → robot1/odom 은 slam_toolbox 만 낸다
+            def __init__(self, *a): pass
+            def sendTransform(self, *a): pass
+        M.StaticTransformBroadcaster = _NoTF
+
+        class SlamMapper(Mapper):
+            """--slam on: 벽과 빈칸은 slam_toolbox 의 /map 을 쓰고, 이 노드는 SLAM 위치 기준으로 깊이 장애물 (낮은 잔해 · 탁자) 만 쌓는다.
+            내는 것  /map_obstacles (깊이 장애물만: 100 높은 것, 65 낮은 잔해, 0 바닥, -1 못 봄),  /map_fused (SLAM 지도 + 깊이 장애물. 탐색기 · Nav2 · 웹이 쓴다),  /slam/map (SLAM 지도 그대로, 웹의 'SLAM 지도' 단추용)
+            지도를 합치는 일을 따로 노드로 빼지 않은 이유: 깊이 층이 이 노드 안에 있어 여기서 합치는 편이 간단하고 지연이 없다"""
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k); self.destroy_publisher(self._map_pub); self._map_pub = self.create_publisher(M.OccupancyGrid, "/map_fused", LATCH); self._obs_pub = self.create_publisher(M.OccupancyGrid, "/map_obstacles", LATCH); self._slam_pub = self.create_publisher(M.OccupancyGrid, "/slam/map", LATCH)
+                self.slam = None; self.create_subscription(M.OccupancyGrid, "/map", self.on_slam, LATCH, callback_group=self._pub_cb_group)
+
+            def on_slam(self, m):
+                np = M.np; i = m.info; g = np.asarray(m.data, np.int8).reshape(i.height, i.width); out = np.full((self._h, self._w), -1, np.int8); r = self._res
+                c = ((self._x_min + (np.arange(self._w) + .5) * r - i.origin.position.x) / i.resolution).astype(int); v = ((self._y_min + (np.arange(self._h) + .5) * r - i.origin.position.y) / i.resolution).astype(int)
+                cx, vy = np.flatnonzero((self._x_min + (np.arange(self._w) + .5) * r >= i.origin.position.x) & (c < i.width)), np.flatnonzero((self._y_min + (np.arange(self._h) + .5) * r >= i.origin.position.y) & (v < i.height))
+                out[np.ix_(vy, cx)] = g[np.ix_(v[vy], c[cx])]
+                with self._lock: self.slam = out; self._dirty = True
+                self._slam_pub.publish(m)
+
+            def _lookup_tf_at(self, target, source, stamp):
+                """센서 시각의 odom → 센서 (정확히) 에 지금의 map → odom 을 곱한다. map → odom 은 천천히 바뀌고 SLAM 이 늦게 내므로 그 시각을 기다리지 않는다"""
+                if super()._lookup_tf_at(target, source, stamp) is None: return None
+                try: return self._tf_buffer.lookup_transform_full(self._map_frame, M.Time(), source, M.Time.from_msg(stamp), target)
+                except M.TransformException: return None
+
+            def _on_scan(self, msg): pass           # 벽은 SLAM 이 맡는다
+
+            def _build_occupancy_array(self):
+                np = M.np; tall = self._depth_seen & (self._depth_tall_lo >= 1.15); low = self._depth_seen & (self._depth_lo >= 1.15) & ~tall; floor = self._depth_seen & (self._depth_lo <= -0.25) & ~tall & ~low
+                o = np.full((self._h, self._w), -1, np.int8); o[floor] = 0; o[low] = 65; o[tall] = 100; self.obs = o
+                if self.slam is None: return o, 0, int((tall | low).sum())
+                g = self.slam.copy(); g[(g < 0) & floor] = 0; g[low & (g < 90)] = 65; g[tall] = 100; return g, int((self.slam >= 90).sum()), int((tall | low).sum())
+
+            def _publish_map(self):
+                if self.slam is None: return            # SLAM 지도가 오기 전에는 내지 않는다
+                super()._publish_map(); o = getattr(self, "obs", None)
+                if o is not None and self._now_sec() - getattr(self, "obs_t", 0) > 1.0:
+                    self.obs_t = self._now_sec(); m = M.OccupancyGrid(); m.header.frame_id = self._map_frame; m.header.stamp = self.get_clock().now().to_msg(); i = m.info; i.resolution, i.width, i.height = self._res, self._w, self._h; i.origin.position.x, i.origin.position.y, i.origin.orientation.w = self._x_min, self._y_min, 1.0; m.data = array.array("b", o.tobytes()); self._obs_pub.publish(m)
+        Mapper = SlamMapper
+    M.LightweightFusion2DMapper = Mapper
 elif kind == "people":
     import go2_hospital_person_mapper as M
 elif kind == "planner":
@@ -43,7 +101,7 @@ elif kind == "planner":
     class Planner(Pausable, M.Go2GlobalPlanner):
         def __init__(self, *a, **k):
             b = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(","))); k.update(explore_x_bounds=tuple(b[:2]), explore_y_bounds=tuple(b[2:]))
-            super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.big = 0.0; self.wait = 0; self.cleaned = None; self.ppl = []; self.again_seen = set(); self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
+            super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.big = 0.0; self.shut_t = None; self.cleaned = None; self.ppl = []; self.again_seen = set(); self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
 
         def on_gate(self, on):
             if on:          # 다시 시작: 지금 자리에서 새로 고른다 (쉬는 동안 시간 초과로 목표가 버려지지 않게)
@@ -58,10 +116,15 @@ elif kind == "planner":
             elif self._in_patrol_mode and self._target is None and self._patrol_waypoints: self.tried += self._patrol_waypoints; self._patrol_waypoints = []
 
         def _build_cropped_cost_layers(self, m, rx, ry, now_sim):
-            """test1 장면은 먼 벽을 지워 남쪽 건물 밖이 빈 땅으로 보인다 → 그쪽 (y < -2.6) 으로 돌아가지 않게 막는다"""
+            """탐색 범위 밖으로는 길도 내지 않는다 (원본은 목표만 범위 안에서 고르고 길은 밖으로도 낸다: test1 장면은 먼 벽을 지워 서쪽 문 · 북쪽으로 나가 x -20 까지 갔다).
+            로봇이 이미 밖에 있으면 (밀려남) 돌아올 수 있게, 지금 자리보다 더 먼 쪽만 막는다"""
             if m is not self.cleaned: self.cleaned = clean(m)
             L = super()._build_cropped_cost_layers(m, rx, ry, now_sim)
-            if L is not None and ry > -2.4: L[1][:max(0, int((self._y_bounds[0] - 0.4 - L[5]) / L[6]))] = True
+            if L is not None:
+                B, ox, oy, res = L[1], L[4], L[5], L[6]; h, w = B.shape; e = 0.4; xb, yb = self._x_bounds, self._y_bounds
+                x0, x1, y0, y1 = min(xb[0] - e, rx - 0.3), max(xb[1] + e, rx + 0.3), min(yb[0] - e, ry - 0.3), max(yb[1] + e, ry + 0.3)
+                c = lambda v, o, n: min(n, max(0, int((v - o) / res)))  # noqa: E731
+                B[:c(y0, oy, h)] = True; B[c(y1, oy, h):] = True; B[:, :c(x0, ox, w)] = True; B[:, c(x1, ox, w):] = True
             return L
 
         # --- 카메라가 본 곳 기억: 라이다 지도는 금방 다 차지만 사람은 앞 카메라 (87도) 로 본 곳에서만 찾을 수 있다
@@ -95,12 +158,17 @@ elif kind == "planner":
                 left[np.hypot(X - px, Y - py) < 1.5] = False
                 if area < 1.0 or any(M.math.hypot(px - a, py - b_) < 1.5 for a, b_ in self.tried): continue
                 # 안 본 덩어리의 가운데를 목표로 (가장자리까지 가면 안쪽을 보게)
-                zone = reach & ~eye & (np.hypot(X - px, Y - py) < 2.0); m_ = np.hypot(X - X[zone].mean(), Y - Y[zone].mean()); m_[~zone] = 1e9; n, o = np.unravel_index(m_.argmin(), m_.shape); t = (float(X[n, o]), float(Y[n, o])); (out.append(t) if M.math.hypot(t[0] - rx, t[1] - ry) >= 1.5 else None)      # 원본은 1.5 m 안의 지점을 건너뛴다
+                zone = reach & ~eye & (np.hypot(X - px, Y - py) < 2.0); m_ = np.hypot(X - X[zone].mean(), Y - Y[zone].mean()); m_[~zone] = 1e9; n, o = np.unravel_index(m_.argmin(), m_.shape); t = (float(X[n, o]), float(Y[n, o]))
+                if any(M.math.hypot(t[0] - a, t[1] - b_) < 0.3 for a, b_ in self.tried): continue          # 이미 해 본 자리 (시작점만 다르고 가운데가 같은 덩어리). 안 거르면 길이 없는 지점을 끝없이 다시 고른다
+                (out.append(t) if M.math.hypot(t[0] - rx, t[1] - ry) >= 1.5 else None)      # 원본은 1.5 m 안의 지점을 건너뛴다
             rest = (reach & ~eye).sum() * res * res; self.get_logger().info(f"카메라로 안 본 곳 {rest:.1f} / {reach.sum() * res * res:.0f} m2, 갈 곳 {len(out)}")
             if not out and self.tried and not self.again and rest > 5: self.again = True; self.tried = []; self.get_logger().info("못 간 곳을 한 번 더"); return self._extract_patrol_points(grid, blocked, ox, oy, res)
             area = float(reach.sum() * res * res); self.big = max(self.big, area)
-            if not out and not self.said and area < 0.6 * self.big and self.wait < 40: self.wait += 1; return super()._extract_patrol_points(grid, blocked, ox, oy, res)      # 갈 수 있는 곳이 갑자기 줄었다 = 문이 잠깐 막힘 (상대 로봇 · 잡음). 끝내지 않고 기다린다
-            if not out and not self.said and area > 30: self.said = True; self.get_logger().info(f"탐색 끝: 카메라로 안 본 곳 {rest:.1f} m2 남음 (작은 구석 · 길을 못 찾은 곳)"); self.done.publish(Bool(data=True))
+            now = self._now_sec(); shut = area < 0.6 * self.big
+            if not shut: self.shut_t = None
+            elif self.shut_t is None: self.shut_t = now
+            if not out and not self.said and shut and now - self.shut_t < 30: return super()._extract_patrol_points(grid, blocked, ox, oy, res)      # 갈 수 있는 곳이 갑자기 줄었다 = 문이 잠깐 막힘 (상대 로봇 · 잡음). 30초까지 기다린다 (전에는 횟수로 세어 5분 넘게 같은 두 지점을 오갔다)
+            if not out and not self.said and (area > 30 or shut): self.said = True; self.get_logger().info(f"탐색 끝: 카메라로 안 본 곳 {rest:.1f} m2 남음 " + ("(길이 막혀 갇힘)" if shut else "(작은 구석 · 길을 못 찾은 곳)")); self.done.publish(Bool(data=True))
             return out or super()._extract_patrol_points(grid, blocked, ox, oy, res)
     M.Go2GlobalPlanner = Planner
 elif kind == "controller":
