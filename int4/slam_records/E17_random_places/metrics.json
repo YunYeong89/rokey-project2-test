@@ -1,0 +1,2 @@
+{"settings":"--slam on --yolo finetuned --imgsz 640","people":18,"found":18,"false":5,"false_kinds":{"real_person_wrong_depth":2,"not_a_person":2,"unknown":1},"recheck_triggered":15,"recheck_found_new":0,
+ "seeds":{"1":{"found":3,"false":1,"s":258,"rtf":0.86},"2":{"found":3,"false":1,"s":252,"rtf":0.87},"3":{"found":3,"false":2,"s":361,"rtf":0.87},"4":{"found":3,"false":1,"s":244,"rtf":0.86},"5":{"found":3,"false":0,"s":250,"rtf":0.84,"recorded":true},"6":{"found":3,"false":0,"s":198,"rtf":0.87}}}

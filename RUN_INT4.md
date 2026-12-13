@@ -45,12 +45,21 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 | `--slam shadow` | slam_toolbox 를 옆에서 돌려 비교만 한다 (기본 `off`). 지도 `/slam/map`, TF `/slam/tf`. 탐색에는 영향이 없고 RTF 가 약 0.05 낮아진다 |
 | `--slam on` | slam_toolbox 의 지도와 위치로 실제 주행한다 ([결과](int4/slam_records/E14_slam_on/README.md)). 탐색기 · Nav2 · 웹은 SLAM 지도 + 깊이 장애물을 합친 지도를 쓴다 |
 | `--sim "--lidar1 rtx ..."` | robot1 라이다를 test1 원래 것 (RTX) 으로. 기본은 광선 라이다 `ray` ([이유](int4/slam_records/E13_lidar1_full/README.md)) |
+| `--yolo finetuned --imgsz 640` | 미세조정 가중치로 사람을 찾는다. 누운 사람에게 필요하다 ([비교](int4/slam_records/E16_people_yolo/README.md)). 파일은 아래처럼 따로 받는다 |
+| `--sim "--people=0.0,0.8,90;5.5,3.2,0,side"` | 네 번째 값은 자세: `stand` (기본), `side` (옆으로 누움), `prone` (엎드림). 누운 사람의 x, y 는 발 자리 |
 | `--only sim,filter,people` | 이 이름들만 띄운다 (PC 를 나눌 때) |
 | `--max-vx 1.0` | robot1 탐색 속도 한도 [m/s] |
 | `--time-limit 600.0` | 임무 제한 시간 [s] (원본 180) |
 | `--sim "--lidar2 rtx"` | robot2 도 RTX 라이다 (RTF 가 0.76 으로 내려간다) |
 | `--sim "--view robot1\|robot2\|both\|fix:..."` | 녹화 카메라 |
 | `INT4_BOUNDS=-11.5,9.0,-2.2,9.5` | 탐색 범위 x최소,x최대,y최소,y최대 |
+
+미세조정 가중치 받기 (커밋하지 않는다):
+```bash
+git fetch origin test1 && mkdir -p isaacpjt/models
+git show origin/test1:isaacpjt/models/go2_person_yolo11n.pt > isaacpjt/models/go2_person_yolo11n.pt
+sha256sum isaacpjt/models/go2_person_yolo11n.pt      # fae2238003f6aa6b522c3c5fc696cb7a6347426a1f634cc498e3989e9e2994f6
+```
 
 ### 시험 · 녹화 도구 (`int4/tools/`)
 | 파일 | 하는 일 |

@@ -17,6 +17,8 @@
 | [E13](E13_lidar1_full/README.md) | robot1 광선 라이다 | RTF 0.80 → 0.87, 두 배치 모두 더 빠름 → 기본값. 사람에게 충돌 모양이 없던 것을 고침 |
 | [E14](E14_slam_on/README.md) | --slam on 전체 임무 | 3번 모두 3/3 완료, 위치 오차 최대 0.07 m. RTF 는 그림자 모드와 같음 |
 | [E15](E15_missed_person/README.md) | 놓친 사람 | 휠체어에 가려 잠깐만 보임. 두 방향에서 다시 보러 가게 고침 (일부러 일으킨 시험으로 확인) |
+| [E16](E16_people_yolo/README.md) | 누운 사람 · 미세조정 YOLO | 보이는 누운 사람을 기본 24/214, 미세조정 193/214. 미세조정 추천 |
+| [E17](E17_random_places/README.md) | 무작위 자리 | 6번, 18명 모두 찾음. 잘못 찾음 5건 (2건은 깊이를 앞 가구에서 읽음) |
 | [지도 비교](E00_map_compare/README.md) | 매퍼와 SLAM 지도 | SLAM 벽의 99.9% 가 매퍼 벽과 일치 |
 
 센서 기록과 로그는 `~/ares_logs/int4slam/` 에 있고, 커밋하거나 올리지 않는다.
