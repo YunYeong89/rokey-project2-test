@@ -42,6 +42,7 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 | 자주 쓰는 인자 | 뜻 |
 |---|---|
 | `--stack sim` / `explore` / `full` | 시뮬레이터만 / 탐색까지 / 관제 · 웹까지 |
+| `--slam shadow` | slam_toolbox 를 옆에서 돌려 비교만 한다 (기본 `off`). 지도 `/slam/map`, TF `/slam/tf`. 탐색에는 영향이 없고 RTF 가 약 0.05 낮아진다 |
 | `--max-vx 1.0` | robot1 탐색 속도 한도 [m/s] |
 | `--time-limit 600.0` | 임무 제한 시간 [s] (원본 180) |
 | `--sim "--lidar2 rtx"` | robot2 도 RTX 라이다 (RTF 가 0.76 으로 내려간다) |
@@ -56,6 +57,8 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 | `nav_goals.py "2.0,-1.5;-4.5,-1.5"` | robot2 이동 시험 |
 | `ghost_check.py <run>/trace.csv` | robot1 이 지나간 자리가 robot2 지도에 벽으로 남았는지 |
 | `web_driver.mjs`, `map_film.py`, `compose.py` | 웹 · 지도를 화면 없이 찍고 Isaac 영상과 나란히 붙인다 |
+| `slam_eval.py <run>` | `--slam shadow` 일 때 SLAM 위치를 정답과 비교해 기록 ([결과](int4/SLAM_LOG.md)) |
+| `rtabmap_shadow.sh` | 팀원 RTAB-Map 설정을 기록 재생으로 비교 (`ros-jazzy-rtabmap-ros` 필요) |
 | `summary.py`, `perf_log.py` | 결과 표, RTF · GPU · CPU |
 
 Isaac 녹화는 화면 캡처가 아니라 뷰포트 렌더다: `<run>/rec.ctl` 에 저장할 mp4 경로를 쓰면 시작, 파일을 지우면 끝.
