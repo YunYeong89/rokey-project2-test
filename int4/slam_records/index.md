@@ -9,7 +9,9 @@
 | [E05](E05_flat_corridor/README.md) | 평평한 복도 | 벽을 따라 밀어도 점수가 같음 |
 | [E06](E06_lidar_slices/README.md) | 라이다 조각 빠짐 | 스캔의 92% 에서 조각이 빔. 나눠 쏘기는 시뮬레이터만 켰을 때만 효과 (33 → 3%) |
 | [E07](E07_slam_lidar/README.md) | SLAM 전용 라이다 | 위치 오차 평균 4.0 → 0.03~0.06 m (3회). RTF 는 0.66 |
-| E08 | slam_toolbox 와 RTAB-Map 비교 | 준비 중 (설치 대기) |
+| [E08](E08_rtabmap/README.md) | slam_toolbox 와 RTAB-Map 비교 | 위치는 둘 다 통과 (0.066 / 0.015 m). 낮은 잔해는 둘 다 거의 못 봄. slam_toolbox 추천 |
+| [E09](E09_rtf_again/README.md) | RTF 다시 재기 | 지난밤 코드도 오늘은 0.72 (지난밤 0.82) → 코드 탓이 아님 |
+| [E10](E10_lidar1_ray/README.md) | robot1 라이다 교체 | 중단. 빈 조각 0~1%, 짧은 시험 RTF 0.90 → 1.00. 전체 주행은 다시 해야 함 |
 | [지도 비교](E00_map_compare/README.md) | 매퍼와 SLAM 지도 | SLAM 벽의 99.9% 가 매퍼 벽과 일치 |
 
 센서 기록과 로그는 `~/ares_logs/int4slam/` 에 있고, 커밋하거나 올리지 않는다.
