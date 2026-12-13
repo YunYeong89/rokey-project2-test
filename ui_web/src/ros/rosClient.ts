@@ -1,3 +1,4 @@
+import { MAP_SOURCE_LABEL, type MapSource } from '../config/mapSource'
 import { Ros, Service, Topic } from 'roslib'
 import { stateLabel } from '../config/missionStates'
 import { planStatusView } from '../config/planStatus'
@@ -69,6 +70,7 @@ const toPoints = (poses: { pose: Pose }[]): Point[] =>
 export class RosClient {
   private ros: Ros | null = null
   private topics: Topic<unknown>[] = []
+  private mapTopic: Topic<unknown> | null = null
   private goalTopic: Topic<PoseStampedMsg> | null = null
   private reportSrv: Service<ReportRequest, ReportResponse> | null = null
   private url = ''
@@ -180,13 +182,39 @@ export class RosClient {
     this.topics.push(topic as Topic<unknown>)
   }
 
+  /** 고른 지도 하나만 구독한다 (store.mapSource) */
+  private subscribeMap(ros: Ros): void {
+    const source = this.store.mapSource
+    this.sub<OccupancyGridMsg>(ros, source === 'slam' ? TOPICS.slamMap : TOPICS.map, (m) => {
+      if (this.store.mapSource === source) this.onMap(m) // 바꾼 뒤 늦게 온 옛 지도는 버린다
+    }, { compression: MAP_COMPRESSION }, MAP_SUB_QOS)
+    this.mapTopic = this.topics[this.topics.length - 1] ?? null
+  }
+
+  /** 지도 칸: 매퍼 지도 ↔ SLAM 지도. 보기만 바뀌고 로봇이 쓰는 지도는 그대로다 */
+  setMapSource(source: MapSource): void {
+    if (source === this.store.mapSource) return
+    this.store.mapSource = source
+    this.store.map = null
+    this.lastMapKey = ''
+    const old = this.mapTopic
+    if (old) {
+      old.unsubscribe()
+      this.topics = this.topics.filter((t) => t !== old)
+    }
+    this.mapTopic = null
+    if (this.ros?.isConnected) this.subscribeMap(this.ros)
+    this.store.addLog('info', `지도 보기: ${MAP_SOURCE_LABEL[source]}`)
+    this.store.notify()
+  }
+
   private subscribeAll(ros: Ros): void {
     const s = this.store
     this.goalTopic = new Topic<PoseStampedMsg>({
       ros, name: TOPICS.robot1Goal.name, messageType: TOPICS.robot1Goal.type,
     })
     this.goalTopic.advertise()
-    this.sub<OccupancyGridMsg>(ros, TOPICS.map, (m) => this.onMap(m), { compression: MAP_COMPRESSION }, MAP_SUB_QOS)
+    this.subscribeMap(ros)
     const odom = (id: RobotId) => (m: OdometryMsg) => {
       const r = s.robots[id]
       const p = m.pose.pose
@@ -306,7 +334,9 @@ export class RosClient {
     const { width, height, resolution, origin } = m.info
     // 같은 지도를 다시 받으면 (ui_mock 은 5초마다 재발행, rosbridge 재연결) 이미지를 다시 만들지 않는다
     const lt = m.info.map_load_time
-    const key = `${width}x${height}@${resolution}:${origin.position.x},${origin.position.y}`
+    // slam_toolbox 는 map_load_time 을 채우지 않으므로 받은 시각 (header) 도 본다
+    const slam = this.store.mapSource === 'slam'
+    const key = (slam ? `${m.header?.stamp?.sec}.${m.header?.stamp?.nanosec}:` : '') + `${width}x${height}@${resolution}:${origin.position.x},${origin.position.y}`
       + `:${lt ? `${lt.sec}.${lt.nanosec}` : ''}:${m.data.length}`
     if (this.store.map && key === this.lastMapKey) return
     const info: MapInfo = {
@@ -329,8 +359,10 @@ export class RosClient {
     canvas.height = height
     canvas.getContext('2d')?.putImageData(new ImageData(rgba, width, height), 0, 0)
     this.store.map = { info, image: canvas, data: m.data, seq: ++this.mapSeq }
+    const first = !this.lastMapKey
     this.lastMapKey = key
-    this.store.addLog('ok', `지도 수신: ${width}x${height} 칸, ${resolution} m/칸, `
+    // SLAM 지도는 2초마다 오므로 첫 장만 이벤트로 남긴다
+    if (!slam || first) this.store.addLog('ok', `지도 수신: ${width}x${height} 칸, ${resolution} m/칸, `
       + `${(width * resolution).toFixed(1)} x ${(height * resolution).toFixed(1)} m, `
       + `origin (${info.originX.toFixed(3)}, ${info.originY.toFixed(3)})`)
     this.store.notify()
