@@ -1,0 +1,128 @@
+diff -u a/mission_bridge.py b/mission_bridge.py
+--- a/mission_bridge.py	2026-12-13 22:05:03.705288380 +0900
++++ b/mission_bridge.py	2026-12-13 22:05:03.706902616 +0900
+@@ -47,7 +47,7 @@
+         sub(Odometry, "/robot1/odom", self.on_odom1, Q); sub(Bool, "/planner/explore_done", lambda m: setattr(self, "explored", m.data), LATCH)
+         sub(Odometry, "/robot2/odom", lambda m: self.trail2.append((time.time(), m.pose.pose.position.x, m.pose.pose.position.y)), Q)
+         sub(Path, "/robot2/plan", lambda m: setattr(self, "plan2", [(p.pose.position.x, p.pose.position.y) for p in m.poses]))
+-        sub(String, "/mission/state", self.on_state); sub(String, "/detected_people", self.on_people, LATCH); sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
++        sub(String, "/mission/state", self.on_state); sub(String, "/detected_people", self.on_people, LATCH); self.photo_h = None; sub(String, "/detected_people_head", self.on_people, LATCH); sub(Image, "/robot1/head/image_annotated", lambda m: setattr(self, "photo_h", m), 1); sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
+         sub(OccupancyGrid, "/map", lambda m: setattr(self, "map", m), LATCH); sub(Path, "/explorer_path", lambda m: self.mode == "explore" and self.planp.publish(m), LATCH)
+         self.T = (0.0, 0.0, 0.0)
+         if A.slam_on: sub(TFMessage, "/tf", self.on_tf, 50)
+@@ -185,7 +185,7 @@
+             if new > 0:
+                 near = any(math.dist((p["map_x"], p["map_y"]), q[1:]) < A.robot_radius for q in self.trail2 if t - q[0] < 4.0)
+                 if not near: e["good"] += new
+-                if p["confidence"] > e["conf"] or e["photo"] is None: e["conf"], e["photo"] = p["confidence"], self.photo
++                if p["confidence"] > e["conf"] or e["photo"] is None: e["conf"], e["photo"] = p["confidence"], self.photo if p["id"] < 1000 else self.photo_h          # 1001부터는 머리 카메라
+ 
+     def send_people(self):
+         if self.state in ("", "IDLE", "INITIALIZING", "DONE", "ERROR", "RETURNING"): return
+@@ -194,7 +194,7 @@
+             if not (BOX[0] - 0.4 < x < BOX[1] + 0.8 and BOX[2] - 0.3 < y < BOX[3] + 0.8): continue          # 건물 밖 (깊이가 사람을 지나 벽 너머로 잡힌 것)
+             if e["good"] < 3 or (e["good"] < A.min_hits and (c < A.min_conf or time.time() - e["t"] < 2.5)) or any(pid == i or math.dist((x, y), q) < A.merge for i, q in self.sent): continue
+             m = VictimCandidate(); m.id = int(pid); m.pose.header.frame_id = "map"; m.pose.header.stamp = self.get_clock().now().to_msg(); m.pose.pose.position.x = x; m.pose.pose.position.y = y; m.pose.pose.orientation.w = 1.0
+-            m.confidence = float(c); m.source = "rgb+depth"; ph = e["photo"]
++            m.confidence = float(c); m.source = "rgb+depth" if pid < 1000 else "head rgb"; ph = e["photo"]
+             if ph is not None:
+                 ok, j = cv2.imencode(".jpg", np.frombuffer(ph.data, np.uint8).reshape(ph.height, ph.width, 3), [cv2.IMWRITE_JPEG_QUALITY, 80]); m.snapshot.format = "jpeg"; m.snapshot.data = j.tobytes()
+             self.sent.append((pid, (x, y))); self.cand.publish(m); self.get_logger().info(f"후보 {pid} ({x:.2f}, {y:.2f}) 신뢰도 {c:.2f} 본 횟수 {p['hits']}")
+diff -u a/run.py b/run.py
+--- a/run.py	2026-12-13 22:05:03.704253206 +0900
++++ b/run.py	2026-12-13 22:05:03.705288380 +0900
+@@ -9,8 +9,9 @@
+ 
+ H = Path(__file__).resolve().parent; R = H.parent; E = os.environ
+ ap = argparse.ArgumentParser(); ap.add_argument("--log", required=True); ap.add_argument("--stack", default="full", choices=("sim", "explore", "nav", "full")); ap.add_argument("--sim", default="--headless", help="sim_2robots.py 인자")
+-ap.add_argument("--slam", default="off", choices=("off", "shadow", "on"), help="slam_toolbox: shadow = 옆에서 지도만 만들고 비교 (기존 지도 · TF 에 영향 없음), on = SLAM 지도와 위치로 실제 주행 (/map, map → robot1/odom)"); ap.add_argument("--yolo", default="base", choices=("base", "finetuned"), help="사람 찾기 가중치: base = yolo11n.pt, finetuned = test1 이 미세조정한 isaacpjt/models/go2_person_yolo11n.pt (받는 법은 RUN_INT4.md)"); ap.add_argument("--imgsz", default="416", help="YOLO 입력 크기"); ap.add_argument("--only", default="", help="이 이름들만 띄운다 (PC 를 나눌 때). 예: sim,filter,people  이름: sim filter mapper planner controller people bridge slam nav web. 나머지 인자는 모든 PC 에 똑같이 준다"); ap.add_argument("--max-vx", default="1.0"); ap.add_argument("--wall-side", default="left"); ap.add_argument("--time-limit", default="600.0"); ap.add_argument("--note", default=str(R / "NIGHT_LOG.md")); A = ap.parse_args()
++ap.add_argument("--slam", default="off", choices=("off", "shadow", "on"), help="slam_toolbox: shadow = 옆에서 지도만 만들고 비교 (기존 지도 · TF 에 영향 없음), on = SLAM 지도와 위치로 실제 주행 (/map, map → robot1/odom)"); ap.add_argument("--yolo", default="base", choices=("base", "finetuned"), help="사람 찾기 가중치: base = yolo11n.pt, finetuned = test1 이 미세조정한 isaacpjt/models/go2_person_yolo11n.pt (받는 법은 RUN_INT4.md)"); ap.add_argument("--imgsz", default="416", help="YOLO 입력 크기"); ap.add_argument("--only", default="", help="이 이름들만 띄운다 (PC 를 나눌 때). 예: sim,filter,people  이름: sim filter mapper planner controller people bridge slam nav web. 나머지 인자는 모든 PC 에 똑같이 준다"); ap.add_argument("--head-cam", action="store_true", help="robot1 머리 위 돌아가는 카메라로도 사람을 찾는다 (기본 끔)"); ap.add_argument("--max-vx", default="1.0"); ap.add_argument("--wall-side", default="left"); ap.add_argument("--time-limit", default="600.0"); ap.add_argument("--note", default=str(R / "NIGHT_LOG.md")); A = ap.parse_args()
+ if "--lidar1" not in A.sim: A.sim += " --lidar1 ray"          # robot1 라이다 기본값 (E13). 원래 RTX 라이다로 돌리려면 --sim "--lidar1 rtx ..."
++if A.head_cam: A.sim += " --head-cam"
+ D = Path(A.log).expanduser(); D.mkdir(parents=True, exist_ok=True); DOM = E.get("ROS_DOMAIN_ID", "77"); ISAAC = E.get("ISAACSIM_DIR", str(Path.home() / "isaacsim"))
+ YPY = E.get("YOLO_PY", str(Path.home() / "yolo_venv/bin/python")); YW = E.get("YOLO_WEIGHTS", str(R / ("isaacpjt/models/go2_person_yolo11n.pt" if A.yolo == "finetuned" else "yolo11n.pt"))); WEB = E.get("WEB_PORT", "5175")
+ fused = " -r /map:=/map_fused" if A.slam == "on" else ""          # on: 탐색기 · 어댑터 (→ Nav2, 웹) 는 SLAM 지도 + 깊이 장애물을 합친 지도를 쓴다
+@@ -26,6 +27,7 @@
+           "controller": ros + t1 + "controller " + cam.format(d="/robot1/camera/depth/image_raw") + f" --base-frame robot1/base --scan-topic /robot1/scan --max-vx {A.max_vx} --wall-side {A.wall_side}" + st + " -r /cmd_vel:=/robot1/cmd_vel_explore",
+           "people": ros.replace("exec ", "exec nice -n 5 ") + f"{YPY} {H}/t1_nodes.py people --weights {YW} --imgsz {A.imgsz} --confidence 0.35 --rgb-topic /robot1/camera/image_raw " + cam.format(d="/robot1/camera/depth/image_raw") + st,
+           "bridge": ros + f"python3 {H}/mission_bridge.py" + (" --slam-on" if A.slam == "on" else "") + st + fused}
++if A.head_cam and A.stack in ("explore", "full"): C["head"] = ros.replace("exec ", "exec nice -n 5 ") + f"{YPY} {H}/head_people.py --weights {YW} --imgsz {A.imgsz}" + st + fused
+ if A.slam != "off": C |= {"slam": ros + f"ros2 launch {H}/slam.launch.py mode:={A.slam}"}
+ if A.stack == "full":
+     C |= {"nav": ros + f"ros2 launch {H}/nav.launch.py time_limit:={A.time_limit}", "web": f"cd {R}/ui_web; exec npx vite preview --port {WEB} --strictPort"}
+diff -u a/sim_2robots.py b/sim_2robots.py
+--- a/sim_2robots.py	2026-12-13 22:05:03.702253186 +0900
++++ b/sim_2robots.py	2026-12-13 22:05:03.703710086 +0900
+@@ -19,7 +19,7 @@
+ ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
+ ap.add_argument("--lidar1", choices=("rtx", "ray"), default="ray", help="robot1 라이다: rtx (test1 원래 값) 또는 ray (기본, 광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
+ ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
+-ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
++ap.add_argument("--head-cam", action="store_true", help="robot1 머리 위의 돌아가는 카메라 (RGB 320x240, 초당 4장, 기본 끔). 좌우로 훑다가 /robot1/head/look 이 오면 그쪽을 본다"); ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
+ ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
+ ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선 라이다 /robot1/scan_ray (720줄, 10 Hz). 화면 갱신이 밀려도 빠지는 구간이 없다")
+ A = ap.parse_args()
+@@ -148,6 +148,39 @@
+     og.Controller.edit({"graph_path": "/Int4", "evaluator_name": "execution"}, {K.CREATE_NODES: nodes, K.SET_VALUES: vals, K.CONNECT: con})
+ 
+ 
++class HeadCam:
++    """가상 짐벌 (qownsdud_home 의 poc_visual_hospital_fire.py 방식 참고): 로봇에 붙이지 않은 카메라를 프레임마다 robot1 위로 옮긴다. 몸이 흔들려도 화면은 수평이고, 무게 · 충돌이 없어 걷기에 영향이 없다"""
++    EVERY = 12          # 화면 50장에 4장꼴로만 그린다
++
++    def __init__(self, stage, r):
++        from pxr import UsdGeom
++        self.r = r; c = UsdGeom.Camera.Define(stage, "/World/HeadCam"); c.CreateFocalLengthAttr(11.0); c.CreateHorizontalApertureAttr(20.955); c.CreateVerticalApertureAttr(15.716); c.CreateClippingRangeAttr(Gf.Vec2f(0.05, 50.0)); self.op = c.AddTransformOp()
++        self.rp = rep.create.render_product("/World/HeadCam", (320, 240)); self.an = rep.AnnotatorRegistry.get_annotator("rgb"); self.an.attach([self.rp]); self.pan = 0.0; self.look = None; self.at = None; self.k = 0; self.sent = 0
++
++    def start(self, ros):
++        from geometry_msgs.msg import PointStamped, PoseStamped
++        from sensor_msgs.msg import Image
++        self.ros, self.Img, self.PS = ros, Image, PoseStamped; n = ros.n; self.ip = n.create_publisher(Image, "/robot1/head/image_raw", 2); self.pp = n.create_publisher(PoseStamped, "/robot1/head/pose", 10)
++        n.create_subscription(PointStamped, "/robot1/head/look", lambda m: setattr(self, "look", (m.point.x, m.point.y, sim_t())), 2)
++
++    def tick(self, t, dt=0.02):
++        """world.step 뒤에 부른다: (1) 앞에서 그린 그림을 보내고 (2) 다음 프레임의 카메라 자리를 정한다"""
++        j = self.k % self.EVERY; self.k += 1
++        if j == 3 and self.at is not None:
++            d = self.an.get_data()
++            if d is not None and getattr(d, "size", 0) >= 320 * 240 * 4:
++                st, e, R = self.at; m = self.Img(); m.header.stamp = self.ros.stamp(st); m.header.frame_id = "robot1/odom"; m.width, m.height, m.encoding, m.step = 320, 240, "rgb8", 960; m.data = np.ascontiguousarray(np.asarray(d).reshape(240, 320, 4)[:, :, :3]).tobytes()
++                p = self.PS(); p.header = m.header; p.pose.position.x, p.pose.position.y, p.pose.position.z = map(float, e); q = Gf.Matrix3d(*R.T.flatten().tolist()).ExtractRotation().GetQuat(); o = p.pose.orientation; o.w = q.GetReal(); o.x, o.y, o.z = map(float, q.GetImaginary()); self.pp.publish(p); self.ip.publish(m); self.sent += 1
++        if j == 3: self.rp.hydra_texture.set_updates_enabled(False)
++        if j == self.EVERY - 1: self.rp.hydra_texture.set_updates_enabled(True)          # 찍는 동안 (3장) 은 카메라를 세워 둔다: 그림이 한두 장 늦게 나와도 적어 둔 자리와 맞는다
++        r = self.r; tri = 4 * abs((t / 9.0) % 1 - 0.5) - 1; want = math.radians(85) * tri          # 9초에 한 번 왕복
++        if self.look and t - self.look[2] < 1.5: want = math.atan2(self.look[1] - r.pos[1], self.look[0] - r.pos[0]) - r.yaw; want = math.atan2(math.sin(want), math.cos(want))
++        self.pan += float(np.clip(np.clip(want, -1.75, 1.75) - self.pan, -1.85 * dt, 1.85 * dt)); y = r.yaw + self.pan; b = math.radians(-12); f = np.array([math.cos(y) * math.cos(b), math.sin(y) * math.cos(b), math.sin(b)]); e = r.pos + r.R @ np.array([0.21, 0, 0.15]) + [0, 0, 0.12]
++        g = e + f
++        if j not in (1, 2): self.op.Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*map(float, e)), Gf.Vec3d(*map(float, g)), Gf.Vec3d(0, 0, 1)).GetInverse())
++        if j == 0: right = np.array([math.sin(y), -math.cos(y), 0.0]); self.at = (t, e, np.stack([right, np.cross(f, right), f], 1))          # 광학 좌표: X 오른쪽, Y 아래, Z 앞
++
++
+ class CamGuard:
+     """창을 띄우면 뷰포트에서 앞 카메라를 골라 마우스로 움직일 수 있다. 그러면 깊이 · 사람 위치가 통째로 틀어져 가짜 벽이 생긴다 → 잠그고, 그래도 움직이면 제자리로"""
+     def __init__(self, stage, prim):
+@@ -318,13 +351,13 @@
+         _, p = omni.kit.commands.execute("IsaacSensorCreateRtxLidar", path="/Lidar360", parent=r.path + "/base", config="Slamtec_RPLIDAR_S2E", translation=Gf.Vec3d(0, 0, 0.14))
+         lid[r.ns] = rep.create.render_product(str(p.GetPath()), resolution=(128, 128), render_vars=["GenericModelOutput", "RtxSensorMetadata"]).path
+     world.reset(); graph(cam, lid)
+-    guard = CamGuard(stage, cam.prim)
++    guard = CamGuard(stage, cam.prim); head = HeadCam(stage, r1) if A.head_cam else None
+     for r in robots: r.ready()
+     win2 = SecondWindow(stage) if A.view == "split" and not A.headless else None
+     world.add_physics_callback("int4", lambda _dt: [r.physics() for r in robots]); world.play(); world.step(render=True)
+     for r in robots: r.read()
+     from omni.physx import get_physx_scene_query_interface
+-    ros = Ros(robots); sq = get_physx_scene_query_interface()
++    ros = Ros(robots); head and head.start(ros); sq = get_physx_scene_query_interface()
+     tr = csv.writer(open(A.trace, "w", newline="", buffering=1)) if A.trace else None
+     if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
+     sweeps = {**({"robot2": Sweep(sq, r2, 360)} if A.lidar2 == "ray" else {}), **({"robot1": Sweep(sq, r1, 720, z=0.47, rmax=30.0 if A.lidar1 == "ray" else 12.0)} if A.slam_scan or A.lidar1 == "ray" else {})}; ray_ms = 0.0
+@@ -341,6 +374,7 @@
+             if k % 25 == 0 and t - r.last_fall > 3 and r.R[2, 2] > 0.95: r.trail = (r.trail + [(float(r.pos[0]), float(r.pos[1]), r.yaw)])[-6:]
+             if tr and k % 10 == 0: tr.writerow([round(time.time(), 2), round(t, 2), r.ns, *[round(float(x), 3) for x in (*r.pos, r.yaw, r.R[2, 2], *r.cmd, *r.v[:2], r.w[2])], r.falls])
+         ros.publish(t)
++        if head: head.tick(t)
+         c0 = time.perf_counter()
+         for ns, sw in sweeps.items():
+             o = sw.tick()

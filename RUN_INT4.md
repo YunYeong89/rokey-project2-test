@@ -64,6 +64,7 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 | `--time-limit 600.0` | 임무 제한 시간 [s] (원본 180) |
 | `--sim "--lidar2 rtx"` | robot2 도 RTX 라이다 (RTF 가 0.76 으로 내려간다) |
 | `--sim "--view robot1\|robot2\|both\|fix:..."` | 녹화 카메라 |
+| `--sim "--state-topics ..."` | `/robot1/joint_states`, `/robot1/imu`, `/robot1/ground_truth` 도 낸다 ([설명](int4/slam_records/E21_state_topics/README.md)) |
 | `INT4_BOUNDS=-11.5,9.0,-2.2,9.5` | 탐색 범위 x최소,x최대,y최소,y최대 |
 
 ### 시험 · 녹화 도구 (`int4/tools/`)
