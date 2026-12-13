@@ -43,6 +43,7 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 |---|---|
 | `--stack sim` / `explore` / `full` | 시뮬레이터만 / 탐색까지 / 관제 · 웹까지 |
 | `--slam shadow` | slam_toolbox 를 옆에서 돌려 비교만 한다 (기본 `off`). 지도 `/slam/map`, TF `/slam/tf`. 탐색에는 영향이 없고 RTF 가 약 0.05 낮아진다 |
+| `--slam on` | slam_toolbox 의 지도와 위치로 실제 주행한다 ([결과](int4/slam_records/E14_slam_on/README.md)). 탐색기 · Nav2 · 웹은 SLAM 지도 + 깊이 장애물을 합친 지도를 쓴다 |
 | `--sim "--lidar1 rtx ..."` | robot1 라이다를 test1 원래 것 (RTX) 으로. 기본은 광선 라이다 `ray` ([이유](int4/slam_records/E13_lidar1_full/README.md)) |
 | `--only sim,filter,people` | 이 이름들만 띄운다 (PC 를 나눌 때) |
 | `--max-vx 1.0` | robot1 탐색 속도 한도 [m/s] |
@@ -147,4 +148,4 @@ Isaac 녹화는 화면 캡처가 아니라 뷰포트 렌더다: `<run>/rec.ctl` 
 cd ~/ares-int4 && export ROS_DOMAIN_ID=77 && L=~/ares_logs/int4slam/live_$(date +%H%M) && mkdir -p $L && python3 int4/run.py --log $L --note $L/restarts.md --stack full --slam shadow --sim "--lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
 ```
 
-웹 http://localhost:5175 의 지도 칸 오른쪽 아래 [매퍼 지도 | SLAM 지도] 로 바꾼다. http://localhost:5175/?map=slam 이면 SLAM 지도로 시작한다. 끄기는 같은 창에서 Ctrl+C.
+웹 http://localhost:5175 의 지도 칸 오른쪽 아래 [주행 지도 | SLAM 지도] 로 바꾼다. http://localhost:5175/?map=slam 이면 SLAM 지도로 시작한다. 끄기는 같은 창에서 Ctrl+C.

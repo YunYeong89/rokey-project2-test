@@ -19,3 +19,15 @@ if sys.argv[1]=="s2":
     ax[1].set_xlabel("x [m]   (파랑 = robot1 경로, 주황 점선 = 탐색 범위, 노랑 = 낮은 잔해)"); out("S2_map_before_after.png")
     f,ax=plt.subplots(1,2,figsize=(17,7)); sh=["0 (정확)","+0.02","-0.02","-0.04","-0.06","-0.10"]; v=[5418,8944,6974,8523,10024,12464]; b=ax[0].bar(sh,v,color=[BL]+[GR]*5); ax[0].bar_label(b); ax[0].set_title("깊이 사진과 위치의 시각 차이에 따른 높은 장애물 칸 수\n(같은 기록 shadow3 을 다시 쌓음)",fontsize=13); ax[0].set_xlabel("시각 차이 [초]"); ax[0].grid(axis="x",visible=False)
     n=["run8\n(지난밤)","shadow2","on1","off1","off2","S1_off","S1_on","S2_run1\n(고친 뒤)"]; v=[11751,14592,16619,18897,17078,10508,11456,6223]; b=ax[1].bar(n,v,color=[GR]*7+[BL]); ax[1].bar_label(b,fontsize=12); ax[1].tick_params(axis="x",labelsize=11); ax[1].set_title("전체 주행이 끝났을 때 깊이 장애물 칸 수 (같은 배치)",fontsize=13); ax[1].grid(axis="x",visible=False); out("S2_depth_time_shift.png")
+if sys.argv[1]=="s4":
+    import cv2
+    for r in ("S4_onA","S4_onB","S4_onA_film"):
+        p=pose(L+r); e=np.hypot(p["sx"]-p["gx"],p["sy"]-p["gy"]); a=np.degrees(np.abs(np.arctan2(np.sin(p["syaw"]-p["gyaw"]),np.cos(p["syaw"]-p["gyaw"])))); print(r,"보정 없이 위치 오차 평균 %.3f 최대 %.3f 처음 %.3f | 방향 평균 %.2f 최대 %.2f | CPU %.1f 지연 최대 %.2f"%(e.mean(),e.max(),e[:20].mean(),a.mean(),a.max(),np.nanmean(p["cpu"]),np.nanmax(p["lag"])))
+    s,x=grid(L+"S4_onA/slam.npz"); f_,_=grid(L+"S4_onA/mapper.npz"); m,_=grid(L+"S3_rayA/mapper.npz"); d=cv2.distanceTransform((m<90).astype(np.uint8),cv2.DIST_L2,5)*.05; w=s>=90; yy,xx=np.nonzero(w); X=-20+xx*.05; Y=-8+yy*.05; k=(X>-11.5)&(X<9)&(Y>-3)&(Y<9.5); v=d[w][k]; print("범위 안 SLAM 벽이 매퍼 지도 (다른 주행 S3_rayA, 정답 위치로 만듦) 의 벽에서 5 cm 안 %.0f%%, 10 cm 안 %.0f%%"%(100*(v<=.051).mean(),100*(v<=.101).mean()))
+    f,ax=plt.subplots(3,1,figsize=(13,22)); T=trace(L+"S4_onA"); T2=trace(L+"S4_onA","robot2"); p=pose(L+"S4_onA")
+    for q,g,t in ((ax[0],s,"slam_toolbox 지도 /map (벽과 빈칸)"),(ax[1],f_,"합친 지도 /map_fused (SLAM + 깊이 장애물): 탐색기 · Nav2 · 웹이 쓴다"),(ax[2],m,"비교: 정답 위치로 만든 매퍼 지도 (S3_rayA)")):
+        im=np.full(g.shape+(3,),.7); im[g==0]=1; im[(g>0)&(g<90)]=(.93,.72,.35); im[g>=90]=.1; q.imshow(im,origin="lower",extent=x,interpolation="nearest"); q.grid(False); q.set_xlim(-14,11); q.set_ylim(-4,11); q.set_title(t); q.set_ylabel("y [m]")
+    ax[1].plot(T[:,1],T[:,2],color=BL,lw=1.6,label="robot1 (정답)"); ax[1].plot(p["sx"],p["sy"],color=OR,lw=1,label="robot1 (SLAM 이 본 위치)"); ax[1].plot(T2[:,1],T2[:,2],color="#2f8f5b",lw=1.2,label="robot2"); ax[1].legend(fontsize=11,loc="upper left"); ax[2].set_xlabel("x [m]"); out("S4_maps_slam_on.png")
+    f,ax=plt.subplots(figsize=(15,5.5))
+    for r,c,n in (("S4_onA",BL,"배치 A"),("S4_onB",OR,"배치 B")): p=pose(L+r); ax.plot(p["t"],np.hypot(p["sx"]-p["gx"],p["sy"]-p["gy"]),color=c,label=n,lw=1.8)
+    ax.axhline(.15,color=GR,ls="--"); ax.text(5,.152,"기준 0.15 m",color=GR); ax.legend(); ax.set_xlabel("시뮬레이션 시각 [s]"); ax.set_ylabel("위치 오차 [m]"); ax.set_title("SLAM 위치 오차 (--slam on, 원점 보정 없음)"); out("S4_pose_error.png")
