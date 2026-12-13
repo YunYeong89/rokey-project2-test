@@ -14,6 +14,7 @@
 | [E10](E10_lidar1_ray/README.md) | robot1 라이다 교체 | 중단. 빈 조각 0~1%, 짧은 시험 RTF 0.90 → 1.00. 전체 주행은 다시 해야 함 |
 | [E11](E11_rtf_after_reboot/README.md) | 재부팅 뒤 RTF | 전체 주행 0.70 → 0.82 (SLAM 켬 0.80). 세 조건 모두 기준 0.75 통과 |
 | [E12](E12_bounds_and_phantom/README.md) | 범위 이탈 · 긴 탐색 | 길에 경계가 없던 것과 가짜 벽을 고침. 임무 178초, 범위 이탈 없음 |
+| [E13](E13_lidar1_full/README.md) | robot1 광선 라이다 | RTF 0.80 → 0.87, 두 배치 모두 더 빠름 → 기본값. 사람에게 충돌 모양이 없던 것을 고침 |
 | [지도 비교](E00_map_compare/README.md) | 매퍼와 SLAM 지도 | SLAM 벽의 99.9% 가 매퍼 벽과 일치 |
 
 센서 기록과 로그는 `~/ares_logs/int4slam/` 에 있고, 커밋하거나 올리지 않는다.

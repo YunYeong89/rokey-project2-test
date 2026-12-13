@@ -1,0 +1,7 @@
+{"overlap_shadow3_on1_shadow2":{"same_direction_diff_median_m":0.0,"within_5cm":0.81,"within_10cm":0.893,"over_30cm":0.056,"rtx_only_cells":0.049,"ray_only_cells":0.0,"people_cells_rtx":[84,77,135],"people_cells_ray_before_fix":[0,0,10]},
+ "sim_only_rtf_ray":1.00,
+ "S3_rayA":{"rtf_mean":0.871,"rtf_min":0.767,"found":3,"false":0,"support_ok":3,"sim_seconds":195,"falls":0,"stuck":0,"walk_m":106,"pos_mean_m":0.012,"pos_max_m":0.032},
+ "S3_rtxA":{"rtf_mean":0.796,"rtf_min":0.70,"found":3,"false":0,"support_ok":3,"sim_seconds":242,"falls":0,"stuck":1,"walk_m":134,"pos_mean_m":0.034,"pos_max_m":0.122},
+ "S3_rayB":{"rtf_mean":0.872,"rtf_min":0.769,"found":3,"false":0,"support_ok":3,"sim_seconds":162,"falls":0,"stuck":0,"walk_m":85,"pos_mean_m":0.017,"pos_max_m":0.073},
+ "S3_rtxB":{"rtf_mean":0.795,"rtf_min":0.702,"found":3,"false":0,"support_ok":3,"sim_seconds":227,"falls":0,"stuck":0,"walk_m":120,"pos_mean_m":0.022,"pos_max_m":0.074},
+ "S3_rayA_film":{"rtf_mean":0.85,"rtf_min":0.74,"found":3,"false":0,"support_ok":3,"sim_seconds":231,"falls":0,"stuck":0,"walk_m":114,"pos_mean_m":0.019,"pos_max_m":0.089}}

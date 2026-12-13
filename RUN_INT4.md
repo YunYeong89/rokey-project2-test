@@ -43,7 +43,8 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 |---|---|
 | `--stack sim` / `explore` / `full` | 시뮬레이터만 / 탐색까지 / 관제 · 웹까지 |
 | `--slam shadow` | slam_toolbox 를 옆에서 돌려 비교만 한다 (기본 `off`). 지도 `/slam/map`, TF `/slam/tf`. 탐색에는 영향이 없고 RTF 가 약 0.05 낮아진다 |
-| `--sim "--lidar1 ray ..."` | robot1 의 원래 라이다를 광선 라이다로 바꾼다 (시험용, 기본은 `rtx`) |
+| `--sim "--lidar1 rtx ..."` | robot1 라이다를 test1 원래 것 (RTX) 으로. 기본은 광선 라이다 `ray` ([이유](int4/slam_records/E13_lidar1_full/README.md)) |
+| `--only sim,filter,people` | 이 이름들만 띄운다 (PC 를 나눌 때) |
 | `--max-vx 1.0` | robot1 탐색 속도 한도 [m/s] |
 | `--time-limit 600.0` | 임무 제한 시간 [s] (원본 180) |
 | `--sim "--lidar2 rtx"` | robot2 도 RTX 라이다 (RTF 가 0.76 으로 내려간다) |

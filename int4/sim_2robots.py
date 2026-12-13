@@ -14,8 +14,9 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--no-rgb", action="store_true"); ap.add_argument("--no-people", action="store_true")
 ap.add_argument("--spawns", default="3.4,1.25,176;8.0,-1.6,180", help="robot1;robot2 의 x,y,yaw[도]")
 ap.add_argument("--people", default="", help="생존자 x,y,yaw[도];... (비우면 test1 기본 3명)")
+ap.add_argument("--people-solid", choices=("on", "off"), default="on", help="사람에게 충돌 모양을 붙인다 (off = 12/13 낮까지의 상태: 광선 라이다에 안 보임)")
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
-ap.add_argument("--lidar1", choices=("rtx", "ray"), default="rtx", help="robot1 라이다: rtx (원래 값) 또는 ray (광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
+ap.add_argument("--lidar1", choices=("rtx", "ray"), default="ray", help="robot1 라이다: rtx (test1 원래 값) 또는 ray (기본, 광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
 ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
@@ -235,6 +236,16 @@ def follow(sq, view, who, r1, r2, eye):
     return (e, tg) if eye is None else (eye[0] + al * (e - eye[0]), eye[1] + max(al, 0.12) * (tg - eye[1]))
 
 
+def solid_people(stage):
+    """사람 캐릭터에는 충돌 모양이 없어 광선 라이다에 안 보이고 로봇이 뚫고 지나간다 (E13) → 보이는 메시 그대로 움직이지 않는 충돌 모양을 붙인다"""
+    from pxr import Usd, UsdGeom; n = 0
+    for p in Usd.PrimRange(stage.GetPrimAtPath("/World/HospitalPeople"), Usd.TraverseInstanceProxies(Usd.PrimAllPrimsPredicate)):
+        if p.IsInstance(): p.SetInstanceable(False)
+    for p in Usd.PrimRange(stage.GetPrimAtPath("/World/HospitalPeople")):
+        if p.IsA(UsdGeom.Mesh): UsdPhysics.CollisionAPI.Apply(p); UsdPhysics.MeshCollisionAPI.Apply(p).CreateApproximationAttr("none"); n += 1
+    print(f"[PEOPLE] 충돌 모양을 붙인 메시 {n} 개", flush=True)
+
+
 def main():
     T1.enable_extension("isaacsim.ros2.bridge"); T1.enable_extension("isaacsim.sensors.rtx"); app.update()
     root = T1.get_assets_root_path(); ctx = omni.usd.get_context(); ctx.open_stage(T1.HOSPITAL_USD)
@@ -243,6 +254,7 @@ def main():
     if not A.no_people:
         if A.people: T1.HOSPITAL_PEOPLE_SPAWNS = tuple((f"Person_{i+1}", *map(float, p.split(",")[:2]), 0.0, float(p.split(",")[2])) for i, p in enumerate(A.people.split(";")))
         print("[PEOPLE]", T1.spawn_hospital_people(stage, root), [(round(p[1], 2), round(p[2], 2)) for p in T1.HOSPITAL_PEOPLE_SPAWNS], flush=True)
+        if A.people_solid == "on": solid_people(stage)
     world = World(stage_units_in_meters=1.0, physics_dt=1 / 200, rendering_dt=1 / 50)
     robots = [Robot(i + 1, tuple(map(float, s.split(",")))) for i, s in enumerate(A.spawns.split(";"))]
     for r in robots: r.build(stage, world, root + "/Isaac/Robots/Unitree/Go2/go2.usd")
