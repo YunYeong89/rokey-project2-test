@@ -1,4 +1,4 @@
 {"S4_onA":{"end":"COMPLETED","found":3,"false":0,"support_ok":3,"sim_seconds":219,"falls":0,"stuck":0,"rtf_mean":0.87,"rtf_min":0.78,"walk_m":120,"pos_mean_m":0.021,"pos_max_m":0.070,"recorded":false},
  "S4_onB":{"end":"COMPLETED","found":3,"false":0,"support_ok":3,"sim_seconds":247,"falls":0,"stuck":0,"rtf_mean":0.87,"rtf_min":0.77,"walk_m":135,"pos_mean_m":0.017,"pos_max_m":0.065,"recorded":false},
  "S4_onA_film":{"end":"COMPLETED","found":3,"false":0,"support_ok":3,"sim_seconds":215,"falls":0,"stuck":0,"rtf_mean":0.85,"rtf_min":0.75,"walk_m":108,"pos_mean_m":0.016,"pos_max_m":0.053,"recorded":true},
- "slam_wall_within_5cm_of_mapper_wall":0.97,"slam_wall_within_10cm":1.0,"base_cell_fix_verified_by_run":false}
+ "slam_wall_within_5cm_of_mapper_wall":0.97,"slam_wall_within_10cm":1.0,"base_cell_fix_verified_by_run":"S5b_forced (1 run)"}
