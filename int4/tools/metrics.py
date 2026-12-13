@@ -25,12 +25,12 @@ def dist(g, q):
 
 
 def make_ref(runs):
-    W = F = None
+    W = F = O = None
     for r in runs:
-        z = np.load(Path(r) / "mapper.npz"); g = z["g"]; W = (g >= 90).astype(int) + (0 if W is None else W); F = ((g >= 0) & (g < 90)).astype(int) + (0 if F is None else F); ox, oy, res = float(z["ox"]), float(z["oy"]), float(z["res"])
+        z = np.load(Path(r) / "mapper.npz"); g = z["g"]; W = (g >= 90).astype(int) + (0 if W is None else W); F = ((g >= 0) & (g < 90)).astype(int) + (0 if F is None else F); O = ((g > 0) & (g < 90)).astype(int) + (0 if O is None else O); ox, oy, res = float(z["ox"]), float(z["oy"]), float(z["res"])
     wall = (W > F) & (W >= 2); free = (F >= W) & (F >= 2); known = wall | free; d = cv2.distanceTransform(free.astype(np.uint8), cv2.DIST_L2, 5) * res; yy, xx = np.mgrid[:W.shape[0], :W.shape[1]]; X, Y = ox + (xx + .5) * res, oy + (yy + .5) * res
     ok = (d > 0.3) & (X > BOX[0]) & (X < BOX[1]) & (Y > BOX[2]) & (Y < BOX[3]); _, L = cv2.connectedComponents(ok.astype(np.uint8), connectivity=4); area = L == L[int((1.25 - oy) / res), int((3.4 - ox) / res)]
-    np.savez_compressed(REF, wall=wall, area=area, known=known, ox=ox, oy=oy, res=res, runs=[Path(r).name for r in runs]); print(f"기준 면적 {area.sum() * res * res:.1f} m2 ({area.sum()} 칸), 주행 {len(runs)}개 → {REF}")
+    np.savez_compressed(REF, wall=wall, area=area, known=known, low=O * 2 > W + F, ox=ox, oy=oy, res=res, runs=[Path(r).name for r in runs]); print(f"기준 면적 {area.sum() * res * res:.1f} m2 ({area.sum()} 칸), 주행 {len(runs)}개 → {REF}")
 
 
 class Ref:
@@ -61,7 +61,7 @@ def analyse(run, ppl, fov):
                 p = pose(t); cx, cy = p[2] + .32 * math.cos(p[4]), p[3] + .32 * math.sin(p[4])
                 for e in (g["a"], g["c"], g["a"] + g["u"]):
                     th = math.atan2(e[1] - cy, e[0] - cx) - p[4]; th = math.atan2(math.sin(th), math.cos(th))
-                    if abs(th) < 1.2 and x0 - 12 <= 160 - f * math.tan(th) <= x1 + 12: c.append(t); break
+                    if abs(th) < 1.2 and math.dist(e, (cx, cy)) < 7 and R.los((cx, cy), e) and x0 - 12 <= 160 - f * math.tan(th) <= x1 + 12: c.append(t); break
         return min(c) if c else None
     K = T[(T[:, 1] >= t0) & (T[:, 1] <= t1)]; V = []; PP = []
     for n, g in enumerate(P):
