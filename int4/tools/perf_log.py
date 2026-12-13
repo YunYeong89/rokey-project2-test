@@ -23,7 +23,7 @@ try:
         t = time.time(); r = [round(t, 2), round(now[0], 3), round((now[0] - last[1]) / (t - last[0]), 3), *map(float, g), psutil.cpu_percent(), round(psutil.virtual_memory().used / 2**30, 1)]
         last = (t, now[0]); w.writerow(r); f.flush(); rows.append(r)
         if r[5] >= a.hot: open(a.out + ".hot", "w").write(str(r))
-except KeyboardInterrupt: pass
+except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException): pass
 if rows:
     m = lambda i: sum(r[i] for r in rows) / len(rows)
     print(f"{os.path.basename(a.out)}: {rows[-1][0]-rows[0][0]:.0f}s RTF 평균 {m(2):.2f} (최저 {min(r[2] for r in rows):.2f}) | GPU {m(3)/1024:.1f} GB, {m(4):.0f}%, 최고 {max(r[5] for r in rows):.0f}C | CPU {m(6):.0f}% | RAM {m(7):.0f} GB")

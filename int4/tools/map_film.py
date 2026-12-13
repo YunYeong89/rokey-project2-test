@@ -29,4 +29,4 @@ try:
     while True:
         rclpy.spin_once(n, timeout_sec=0.1)
         if S["map"] is not None and time.time() - t0[0] > (2.0 if SLOW else 0.33): t0[0] = time.time(); cv2.imwrite(f"{D}/{int(time.time()*1000)}.jpg", draw(), [1, 85])
-except KeyboardInterrupt: pass
+except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException): pass
