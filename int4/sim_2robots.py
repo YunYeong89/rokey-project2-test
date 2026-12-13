@@ -15,6 +15,7 @@ ap.add_argument("--headless", action="store_true"); ap.add_argument("--no-rgb", 
 ap.add_argument("--spawns", default="3.4,1.25,176;8.0,-1.6,180", help="robot1;robot2 의 x,y,yaw[도]")
 ap.add_argument("--people", default="", help="생존자 x,y,yaw[도];... (비우면 test1 기본 3명)")
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
+ap.add_argument("--lidar1", choices=("rtx", "ray"), default="rtx", help="robot1 라이다: rtx (원래 값) 또는 ray (광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
 ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
@@ -187,7 +188,7 @@ class Ros:
         self.Time, self.TF, self.Odom, self.Scan, self.TFM = Time, TransformStamped, Odometry, LaserScan, TFMessage; rclpy.init(); n = self.n = rclpy.create_node("int4_sim")
         self.ex = SingleThreadedExecutor(); self.ex.add_node(n); self.robots = robots
         self.tfp = n.create_publisher(TFMessage, "/tf", 10); self.tfs = n.create_publisher(TFMessage, "/tf_static", QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
-        self.odom = {r.ns: n.create_publisher(Odometry, f"/{r.ns}/odom", 10) for r in robots}; self.scan = n.create_publisher(LaserScan, "/robot2/scan", 5) if A.lidar2 == "ray" else None; self.scan1 = n.create_publisher(LaserScan, "/robot1/scan_ray", 5) if A.slam_scan else None
+        self.odom = {r.ns: n.create_publisher(Odometry, f"/{r.ns}/odom", 10) for r in robots}; self.scan = n.create_publisher(LaserScan, "/robot2/scan", 5) if A.lidar2 == "ray" else None; self.scan1 = n.create_publisher(LaserScan, "/robot1/scan" if A.lidar1 == "ray" else "/robot1/scan_ray", 5) if A.slam_scan or A.lidar1 == "ray" else None
         for r in robots: n.create_subscription(Twist, f"/{r.ns}/cmd_vel", lambda m, r=r: self.on_cmd(r, m), 1)
         st = [self.tf(f"{r.ns}/base", f"{r.ns}/lidar", (0, 0, 0.14), (1, 0, 0, 0), 0.0) for r in robots]
         a = math.radians(18) / 2; cam = (math.cos(a), 0, math.sin(a), 0)       # 몸 기준 (+X 앞) 카메라 자세 → 광학 좌표 (Z 앞, X 오른쪽)
@@ -216,7 +217,9 @@ class Ros:
 
     def send_scan(self, t, rng, ns="robot2"):
         m = self.Scan(); m.header.stamp = self.stamp(t); m.header.frame_id = f"{ns}/lidar"; n = len(rng); m.angle_min = -math.pi; m.angle_increment = 2 * math.pi / n
-        m.angle_max = math.pi - m.angle_increment; m.range_min = 0.2; m.range_max = 12.0; m.scan_time = 0.1; m.ranges = rng.tolist(); (self.scan if ns == "robot2" else self.scan1).publish(m)
+        m.angle_max = math.pi - m.angle_increment; m.range_min = 0.2; m.range_max = 12.0; m.scan_time = 0.1; m.ranges = rng.tolist()
+        if ns == "robot1" and A.lidar1 == "ray": m.range_max = 30.0; m.ranges = np.where(np.isnan(rng), 0.0, np.where(np.isinf(rng), -1.0, rng)).tolist()      # RTX 라이다와 같은 약속: 안 맞음 = -1 (매퍼가 빈칸으로 칠함), 재지 않은 각도 = 0 (아무것도 안 함)
+        (self.scan if ns == "robot2" else self.scan1).publish(m)
 
 
 def follow(sq, view, who, r1, r2, eye):
@@ -251,7 +254,7 @@ def main():
     L = UsdLux.SphereLight.Define(stage, r1.path + "/base/FrontCamera/Headlight"); L.CreateRadiusAttr(0.08); L.CreateIntensityAttr(15000.0)
     lid = {}
     for r in robots:
-        if r is r2 and A.lidar2 == "ray": continue
+        if (A.lidar1 if r is r1 else A.lidar2) == "ray": continue
         _, p = omni.kit.commands.execute("IsaacSensorCreateRtxLidar", path="/Lidar360", parent=r.path + "/base", config="Slamtec_RPLIDAR_S2E", translation=Gf.Vec3d(0, 0, 0.14))
         lid[r.ns] = rep.create.render_product(str(p.GetPath()), resolution=(128, 128), render_vars=["GenericModelOutput", "RtxSensorMetadata"]).path
     world.reset(); graph(cam, lid)
@@ -264,7 +267,7 @@ def main():
     ros = Ros(robots); sq = get_physx_scene_query_interface()
     tr = csv.writer(open(A.trace, "w", newline="", buffering=1)) if A.trace else None
     if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
-    sweeps = {**({"robot2": Sweep(sq, r2, 360)} if A.lidar2 == "ray" else {}), **({"robot1": Sweep(sq, r1, 720, z=0.47)} if A.slam_scan else {})}; ray_ms = 0.0
+    sweeps = {**({"robot2": Sweep(sq, r2, 360)} if A.lidar2 == "ray" else {}), **({"robot1": Sweep(sq, r1, 720, z=0.47, rmax=30.0 if A.lidar1 == "ray" else 12.0)} if A.slam_scan or A.lidar1 == "ray" else {})}; ray_ms = 0.0
     print("[READY] 로봇 2대 준비", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
     while app.is_running():
         world.step(render=True); k += 1

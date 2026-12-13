@@ -44,7 +44,7 @@ def ray(m):
     r = np.array(m.ranges, np.float32); t = sec(m.header.stamp); me, ot = at("robot1", t), at("robot2", t)
     if not (me and ot): return
     b = m.angle_min + np.arange(len(r)) * m.angle_increment + math.atan2(me[2][1, 0], me[2][0, 0]); h = np.where(np.isfinite(r), r, 99.0)
-    r[(h >= FAR) | (np.hypot(me[1][0] + h * np.cos(b) - ot[1][0], me[1][1] + h * np.sin(b) - ot[1][1]) < a.radius)] = np.nan; m.ranges = r.tolist(); m.range_max = FAR + 1.0; sp.publish(m)
+    r[(h >= FAR) | (h <= 0) | (np.hypot(me[1][0] + h * np.cos(b) - ot[1][0], me[1][1] + h * np.sin(b) - ot[1][1]) < a.radius)] = np.nan; m.ranges = r.tolist(); m.range_max = FAR + 1.0; sp.publish(m)
 
 
 def depth(m):
@@ -59,7 +59,7 @@ def depth(m):
 pub = {ns: n.create_publisher(LaserScan, f"/{ns}/scan_nav", 5) for ns in P}; mp = n.create_publisher(LaserScan, "/robot1/scan_map", 5); sp = n.create_publisher(LaserScan, "/robot1/scan_slam", 5) if a.slam else None; dp = n.create_publisher(Image, "/robot1/depth_map", 2)
 tp = n.create_publisher(TFMessage, "/tf", 20) if a.slam else None
 for ns in P: n.create_subscription(Odometry, f"/{ns}/odom", lambda m, ns=ns: odom(ns, m), Q); n.create_subscription(LaserScan, f"/{ns}/scan", lambda m, ns=ns: scan(ns, m), Q)
-if a.slam: n.create_subscription(LaserScan, "/robot1/scan_ray", ray, Q)
+if a.slam: n.create_subscription(LaserScan, "/robot1/scan" if "robot1" in a.flat else "/robot1/scan_ray", ray, Q)
 n.create_subscription(CameraInfo, "/robot1/camera/camera_info", lambda m: K.__setitem__(slice(None), [m.k[0], m.k[4], m.k[2], m.k[5]]), Q); n.create_subscription(Image, "/robot1/camera/depth/image_raw", depth, Q)
 try: rclpy.spin(n)
 except KeyboardInterrupt: pass
