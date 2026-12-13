@@ -132,7 +132,17 @@ class Bridge(Node):
         me = object(); self.cur2 = me; p = h.request.pose.pose.position; s = self.fit(p.x, p.y); res = NavigateToPose.Result()
         if s:
             v = min((math.dist(q, (p.x, p.y)), math.dist(q, s)) for _i, q in self.sent)[1] if self.sent else 0; self.get_logger().info(f"보급로봇 목표 ({p.x:.1f}, {p.y:.1f}) 는 몸이 안 들어가는 틈 → ({s[0]:.1f}, {s[1]:.1f}), 요구조자까지 {v:.1f} m"); p.x, p.y = s
-        ok = self.forward(self.nav2, h, lambda: self.cur2 is me and not h.is_cancel_requested)
+        g = (p.x, p.y); who = min((q for _i, q in self.sent), key=lambda q: math.dist(q, g), default=None); who = who if who and math.dist(who, g) < 2.0 else None; at = [None, 0.0]; near = [0.0]
+
+        def alive():
+            """누운 사람은 팔 · 다리가 넓게 퍼져 정차 자리 (0.8 m) 가 실제로는 막혀 있을 때가 있다. Nav2 는 그 앞에서 앞뒤로 움직이다 실패한다 → 사람 1.5 m 안에서 8초 동안 0.4 m 도 못 나아가면 거기서 전달한다"""
+            if who and self.trail2:
+                r = self.trail2[-1][1:]; now = self.get_clock().now().nanoseconds * 1e-9
+                if at[0] is None or math.dist(r, at[0]) > 0.4: at[:] = [r, now]
+                elif now - at[1] > 8 and math.dist(r, who) < 1.5: near[0] = math.dist(r, who)
+            return self.cur2 is me and not h.is_cancel_requested and not near[0]
+        ok = self.forward(self.nav2, h, alive)
+        if near[0] and self.cur2 is me and not h.is_cancel_requested: ok = True; self.get_logger().info(f"보급로봇이 요구조자 {near[0]:.1f} m 앞에서 막힘 → 여기서 전달")
         h.succeed() if ok else h.canceled() if h.is_cancel_requested else h.abort(); return res
 
     def fit(self, x, y, need=0.45):
