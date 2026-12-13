@@ -43,6 +43,7 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 |---|---|
 | `--stack sim` / `explore` / `full` | 시뮬레이터만 / 탐색까지 / 관제 · 웹까지 |
 | `--slam shadow` | slam_toolbox 를 옆에서 돌려 비교만 한다 (기본 `off`). 지도 `/slam/map`, TF `/slam/tf`. 탐색에는 영향이 없고 RTF 가 약 0.05 낮아진다 |
+| `--sim "--lidar1 ray ..."` | robot1 의 원래 라이다를 광선 라이다로 바꾼다 (시험용, 기본은 `rtx`) |
 | `--max-vx 1.0` | robot1 탐색 속도 한도 [m/s] |
 | `--time-limit 600.0` | 임무 제한 시간 [s] (원본 180) |
 | `--sim "--lidar2 rtx"` | robot2 도 RTX 라이다 (RTF 가 0.76 으로 내려간다) |
@@ -57,6 +58,7 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 | `nav_goals.py "2.0,-1.5;-4.5,-1.5"` | robot2 이동 시험 |
 | `ghost_check.py <run>/trace.csv` | robot1 이 지나간 자리가 robot2 지도에 벽으로 남았는지 |
 | `web_driver.mjs`, `map_film.py`, `compose.py` | 웹 · 지도를 화면 없이 찍고 Isaac 영상과 나란히 붙인다 |
+| `slam_live.py` | 실행 중에 SLAM 위치 오차를 2초마다 보여 준다 (`--slam shadow` 일 때) |
 | `slam_eval.py <run>` | `--slam shadow` 일 때 SLAM 위치를 정답과 비교해 기록 ([결과](int4/SLAM_LOG.md)) |
 | `rtabmap_shadow.sh` | 팀원 RTAB-Map 설정을 기록 재생으로 비교 (`ros-jazzy-rtabmap-ros` 필요) |
 | `summary.py`, `perf_log.py` | 결과 표, RTF · GPU · CPU |
@@ -137,3 +139,11 @@ Isaac 녹화는 화면 캡처가 아니라 뷰포트 렌더다: `<run>/rec.ctl` 
 | [web_candidate.png](https://github.com/YunYeong89/rokey-project2-test/releases/download/int4-night-20261212/web_candidate.png) | 웹: 후보 창 |
 | [web_map_end.png](https://github.com/YunYeong89/rokey-project2-test/releases/download/int4-night-20261212/web_map_end.png) | 웹: 임무 완료 화면 지도 |
 | [tf_tree.png](https://github.com/YunYeong89/rokey-project2-test/releases/download/int4-night-20261212/tf_tree.png) | TF 트리 |
+
+## SLAM 을 더한 전체 실행 (창 모드, 녹화 없음)
+
+```bash
+cd ~/ares-int4 && export ROS_DOMAIN_ID=77 && L=~/ares_logs/int4slam/live_$(date +%H%M) && mkdir -p $L && python3 int4/run.py --log $L --note $L/restarts.md --stack full --slam shadow --sim "--lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
+```
+
+웹 http://localhost:5175 의 지도 칸 오른쪽 아래 [매퍼 지도 | SLAM 지도] 로 바꾼다. http://localhost:5175/?map=slam 이면 SLAM 지도로 시작한다. 끄기는 같은 창에서 Ctrl+C.
