@@ -3,13 +3,13 @@
 
     eval_yolo.py <gen_val.py 가 만든 폴더> [--imgsz 640] [--conf 0.35]
 정밀도 · 재현율: confidence 이상, IoU 0.5.  mAP: confidence 0.001 부터 101점 보간 (COCO 방식), ultralytics 의 val 과 대조
-자세 · 거리 · 가림별: 그 조건의 사람만 정답으로 세고, 다른 사람에 맞은 박스는 세지 않는다 (맞는 사람이 없는 박스는 모두 오탐으로)"""
+자세 · 거리 · 밝기별: 그 조건의 사람만 정답으로 세고, 다른 사람에 맞은 박스는 세지 않는다 (맞는 사람이 없는 박스는 모두 오탐으로)"""
 import argparse, json
 from pathlib import Path
 import cv2, numpy as np
 from ultralytics import YOLO
 
-ap = argparse.ArgumentParser(); ap.add_argument("dir"); ap.add_argument("--imgsz", type=int, default=640); ap.add_argument("--conf", type=float, default=0.35); ap.add_argument("--min-vis", type=float, default=0.0, help="이보다 적게 보이는 사람 (1 - 가림) 은 정답에서 뺀다"); A = ap.parse_args()
+ap = argparse.ArgumentParser(); ap.add_argument("dir"); ap.add_argument("--imgsz", type=int, default=640); ap.add_argument("--conf", type=float, default=0.35); A = ap.parse_args()
 D = Path(A.dir); R = Path(__file__).resolve().parents[2]; META = json.loads((D / "meta.json").read_text()); TH = np.arange(.5, .96, .05); W = {"기본 yolo11n": R / "yolo11n.pt", "미세조정": R / "isaacpjt/models/go2_person_yolo11n.pt"}
 
 
@@ -41,12 +41,15 @@ def score(P, keep):
     a = [ap_(L[k], n) for k in range(len(TH))]; return dict(n=n, precision=tp / max(1, tp + fp), recall=tp / n if n else None, fp=fp, mAP50=a[0], mAP5095=float(np.mean(a)) if n else None)
 
 
-GROUP = {"전체": lambda g: True, "서기": lambda g: g.get("pose") == "stand", "옆으로 누움": lambda g: g.get("pose") == "side", "엎드림 · 바로 누움": lambda g: g.get("pose") == "prone", "3 m 안": lambda g: g.get("dist", 9) < 3, "3 ~ 5 m": lambda g: 3 <= g.get("dist", 9) < 5, "5 m 넘음": lambda g: g.get("dist", 0) >= 5, "절반 넘게 가림": lambda g: (g.get("occ") or 0) > .5, "거의 다 보임": lambda g: (g.get("occ") or 0) < .2}
+GROUP = {"전체": lambda g: True, "서기": lambda g: g.get("pose") == "stand", "옆으로 누움": lambda g: g.get("pose") == "side", "엎드림 · 바로 누움": lambda g: g.get("pose") == "prone", "3 m 안": lambda g: g.get("dist", 9) < 3, "3 ~ 5 m": lambda g: 3 <= g.get("dist", 9) < 5, "5 m 넘음": lambda g: g.get("dist", 0) >= 5, "거의 검정 (박스 밝기 10 아래)": lambda g: g["lum"] < 10, "어두움 (10 ~ 25)": lambda g: 10 <= g["lum"] < 25, "밝음 (25 넘음)": lambda g: g["lum"] >= 25}
+for q in META:          # 가림 비율은 렌더러가 주지 않아 (-1) 쓰지 못한다. 대신 박스 안 밝기 (0 ~ 255)
+    im = cv2.imread(str(D / "images/val" / q["image"]), 0)
+    for g in q["boxes"]: x0, y0, x1, y1 = (int(v) for v in g["box"]); g["lum"] = float(im[y0:y1 + 1, x0:x1 + 1].mean())
 out = {}
 for name, w in W.items():
     m = YOLO(str(w)); P = []
     for q in META:
-        im = cv2.imread(str(D / "images/val" / q["image"])); r = m.predict(im, device="cpu", imgsz=A.imgsz, classes=[0], conf=0.001, iou=0.7, max_det=100, verbose=False)[0].boxes; P.append((r.xyxy.tolist(), r.conf.tolist(), [g for g in q["boxes"] if 1 - (g.get("occ") or 0) >= A.min_vis]))
+        im = cv2.imread(str(D / "images/val" / q["image"])); r = m.predict(im, device="cpu", imgsz=A.imgsz, classes=[0], conf=0.001, iou=0.7, max_det=100, verbose=False)[0].boxes; P.append((r.xyxy.tolist(), r.conf.tolist(), [g for g in q["boxes"]]))
         bad = [b for b, c in zip(r.xyxy.tolist(), r.conf.tolist()) if c >= A.conf and not (iou([b], [g["box"] for g in q["boxes"]]) >= .3).any()]
         if bad:
             for b in bad: cv2.rectangle(im, tuple(map(int, b[:2])), tuple(map(int, b[2:])), (0, 0, 255), 2)
