@@ -18,6 +18,7 @@ ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
 ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
+ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선 라이다 /robot1/scan_ray (720줄, 10 Hz). 화면 갱신이 밀려도 빠지는 구간이 없다")
 A = ap.parse_args()
 sys.path[:0] = [str(HERE), str(SCRIPTS)]; sys.argv = [sys.argv[0]] + (["--headless"] if A.headless else [])
 import isaacsim                                        # noqa: E402
@@ -97,18 +98,29 @@ class Robot:
         self.v = self.R.T @ self.art.get_linear_velocity(); self.w = self.R.T @ self.art.get_angular_velocity()
 
 
-def ray_scan(sq, r, n=360, z=0.30, rmax=12.0):
-    """robot2 용 가벼운 2D 라이다: 몸 높이 0.30 m 수평. 자기 몸은 통과한다."""
-    out = np.full(n, np.inf, np.float32); a = -math.pi + np.arange(n) * 2 * math.pi / n; c, s = np.cos(a + r.yaw), np.sin(a + r.yaw)
-    for i in range(n):
+class Sweep:
+    """광선 라이다 한 바퀴를 5프레임에 나눠 쏜다 (한 프레임에 몰면 화면 갱신이 밀려 RTX 라이다 조각이 버려진다).
+    맞은 곳을 지도 좌표로 모았다가 마지막 프레임의 로봇 자리에서 본 거리로 바꿔 낸다 (움직이며 생기는 일그러짐 없음). 잰 줄이 없는 각도는 NaN, 안 맞음은 inf."""
+    def __init__(self, sq, r, n, z=0.30, rmax=12.0, parts=5): self.sq, self.r, self.n, self.z, self.rmax, self.parts, self.j, self.buf = sq, r, n, z, rmax, parts, 0, []
+
+    def tick(self):
+        r, n = self.r, self.n; i = np.arange(self.j * n // self.parts, (self.j + 1) * n // self.parts); a = -math.pi + i * 2 * math.pi / n + r.yaw; o = r.pos[:2].copy(); d = np.array([self.cast(o, math.cos(b), math.sin(b)) for b in a]); self.buf.append((o, a, d)); self.j += 1
+        if self.j < self.parts: return None
+        self.j = 0; out = np.full(n, np.nan, np.float32)
+        for o, a, d in self.buf:
+            hit = np.isfinite(d); f = np.where(hit, d, 1e3); v = o[:, None] + f * np.vstack((np.cos(a), np.sin(a))) - r.pos[:2, None]; rr = np.hypot(*v); k = np.round((np.arctan2(v[1], v[0]) - r.yaw + math.pi) / (2 * math.pi / n)).astype(int) % n
+            for q, x in zip(k, np.where(hit, rr, np.inf)): out[q] = np.fmin(out[q], x)
+        self.buf = []; return out
+
+    def cast(self, o, c, s):
         d = 0.18
         for _ in range(6):
-            h = sq.raycast_closest((r.pos[0] + c[i] * d, r.pos[1] + s[i] * d, z), (float(c[i]), float(s[i]), 0.0), rmax - d)
-            if not h["hit"]: break
+            h = self.sq.raycast_closest((float(o[0] + c * d), float(o[1] + s * d), self.z), (c, s, 0.0), self.rmax - d)
+            if not h["hit"]: return np.inf
             d += h["distance"]
-            if not str(h["collision"]).startswith(r.path + "/"): out[i] = d; break
+            if not str(h["collision"]).startswith(self.r.path + "/"): return d
             d += 0.02
-    return out
+        return np.inf
 
 
 def sim_t():
@@ -175,7 +187,7 @@ class Ros:
         self.Time, self.TF, self.Odom, self.Scan, self.TFM = Time, TransformStamped, Odometry, LaserScan, TFMessage; rclpy.init(); n = self.n = rclpy.create_node("int4_sim")
         self.ex = SingleThreadedExecutor(); self.ex.add_node(n); self.robots = robots
         self.tfp = n.create_publisher(TFMessage, "/tf", 10); self.tfs = n.create_publisher(TFMessage, "/tf_static", QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
-        self.odom = {r.ns: n.create_publisher(Odometry, f"/{r.ns}/odom", 10) for r in robots}; self.scan = n.create_publisher(LaserScan, "/robot2/scan", 5) if A.lidar2 == "ray" else None
+        self.odom = {r.ns: n.create_publisher(Odometry, f"/{r.ns}/odom", 10) for r in robots}; self.scan = n.create_publisher(LaserScan, "/robot2/scan", 5) if A.lidar2 == "ray" else None; self.scan1 = n.create_publisher(LaserScan, "/robot1/scan_ray", 5) if A.slam_scan else None
         for r in robots: n.create_subscription(Twist, f"/{r.ns}/cmd_vel", lambda m, r=r: self.on_cmd(r, m), 1)
         st = [self.tf(f"{r.ns}/base", f"{r.ns}/lidar", (0, 0, 0.14), (1, 0, 0, 0), 0.0) for r in robots]
         a = math.radians(18) / 2; cam = (math.cos(a), 0, math.sin(a), 0)       # 몸 기준 (+X 앞) 카메라 자세 → 광학 좌표 (Z 앞, X 오른쪽)
@@ -202,9 +214,9 @@ class Ros:
             m.twist.twist.linear.x, m.twist.twist.linear.y = float(r.v[0]), float(r.v[1]); m.twist.twist.angular.z = float(r.w[2]); self.odom[r.ns].publish(m)
         for _ in range(4): self.ex.spin_once(timeout_sec=0)
 
-    def send_scan(self, t, rng):
-        m = self.Scan(); m.header.stamp = self.stamp(t); m.header.frame_id = "robot2/lidar"; n = len(rng); m.angle_min = -math.pi; m.angle_increment = 2 * math.pi / n
-        m.angle_max = math.pi - m.angle_increment; m.range_min = 0.2; m.range_max = 12.0; m.scan_time = 0.1; m.ranges = rng.tolist(); self.scan.publish(m)
+    def send_scan(self, t, rng, ns="robot2"):
+        m = self.Scan(); m.header.stamp = self.stamp(t); m.header.frame_id = f"{ns}/lidar"; n = len(rng); m.angle_min = -math.pi; m.angle_increment = 2 * math.pi / n
+        m.angle_max = math.pi - m.angle_increment; m.range_min = 0.2; m.range_max = 12.0; m.scan_time = 0.1; m.ranges = rng.tolist(); (self.scan if ns == "robot2" else self.scan1).publish(m)
 
 
 def follow(sq, view, who, r1, r2, eye):
@@ -252,6 +264,7 @@ def main():
     ros = Ros(robots); sq = get_physx_scene_query_interface()
     tr = csv.writer(open(A.trace, "w", newline="", buffering=1)) if A.trace else None
     if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
+    sweeps = {**({"robot2": Sweep(sq, r2, 360)} if A.lidar2 == "ray" else {}), **({"robot1": Sweep(sq, r1, 720, z=0.47)} if A.slam_scan else {})}; ray_ms = 0.0
     print("[READY] 로봇 2대 준비", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
     while app.is_running():
         world.step(render=True); k += 1
@@ -265,7 +278,11 @@ def main():
             if k % 25 == 0 and t - r.last_fall > 3 and r.R[2, 2] > 0.95: r.trail = (r.trail + [(float(r.pos[0]), float(r.pos[1]), r.yaw)])[-6:]
             if tr and k % 10 == 0: tr.writerow([round(time.time(), 2), round(t, 2), r.ns, *[round(float(x), 3) for x in (*r.pos, r.yaw, r.R[2, 2], *r.cmd, *r.v[:2], r.w[2])], r.falls])
         ros.publish(t)
-        if A.lidar2 == "ray" and k % 5 == 0: ros.send_scan(t, ray_scan(sq, r2))
+        c0 = time.perf_counter()
+        for ns, sw in sweeps.items():
+            o = sw.tick()
+            if o is not None: ros.send_scan(t, o, ns)
+        ray_ms += (time.perf_counter() - c0) * 1e3
         # 보기용 카메라: 뒤에서 부드럽게 따라간다
         view = A.view
         if view == "auto":
@@ -275,7 +292,7 @@ def main():
         eye = follow(sq, view, who, r1, r2, eye); set_camera_view(eye=eye[0], target=eye[1], **({"viewport_api": win2.main} if win2 else {}))
         if win2: win2.eye = follow(sq, view, r2, r1, r2, win2.eye); set_camera_view(eye=win2.eye[0], target=win2.eye[1], camera_prim_path=win2.cam, viewport_api=win2.api)
         if now - log_t > 5:
-            wt = time.time(); print(f"[SIM] t={t:.0f} RTF={(now-last_s)/(wt-last_w):.2f} " + " | ".join(f"{r.ns} ({r.pos[0]:.2f},{r.pos[1]:.2f}) cmd=({r.cmd[0]:.2f},{r.cmd[1]:.2f},{r.cmd[2]:.2f}) 넘어짐 {r.falls}" for r in robots), flush=True); log_t = now; last_w, last_s = wt, now
+            wt = time.time(); print(f"[SIM] t={t:.0f} RTF={(now-last_s)/(wt-last_w):.2f} " + " | ".join(f"{r.ns} ({r.pos[0]:.2f},{r.pos[1]:.2f}) cmd=({r.cmd[0]:.2f},{r.cmd[1]:.2f},{r.cmd[2]:.2f}) 넘어짐 {r.falls}" for r in robots) + f" | 광선 {ray_ms / max(k, 1):.1f} ms/프레임", flush=True); log_t = now; last_w, last_s = wt, now
         if not A.no_cap:
             late = (now - s0) - (time.time() - w0)
             if late > 0: time.sleep(min(late, 0.05))
