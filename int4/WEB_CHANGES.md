@@ -10,3 +10,8 @@
 - SLAM 지도는 `--slam shadow` 로 켰을 때만 나온다.
 - 바꾼 파일: `src/config/mapSource.ts` (새 파일, 시험 포함), `src/config/rosNames.ts`, `src/ros/store.ts`, `src/ros/rosClient.ts`, `src/components/MapCanvas.tsx`, `src/App.tsx`.
 - 다시 빌드: `cd ui_web && npm run build` (`dist` 는 커밋하지 않는다).
+
+## 2026-12-13 밤: 지도 단추 이름
+- [매퍼 지도] → [주행 지도]. `--slam on` 에서는 이 지도가 매퍼 지도가 아니라 SLAM 지도 + 깊이 장애물이다. 토픽 (`/map`) 과 동작은 그대로.
+- [SLAM 지도] 는 `--slam on` 에서도 나온다 (`/slam/map` 을 매퍼 노드가 그대로 전달).
+- 바꾼 파일: `src/config/mapSource.ts`
