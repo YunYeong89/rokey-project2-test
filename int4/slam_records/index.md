@@ -19,6 +19,7 @@
 | [E15](E15_missed_person/README.md) | 놓친 사람 | 휠체어에 가려 잠깐만 보임. 두 방향에서 다시 보러 가게 고침 (일부러 일으킨 시험으로 확인) |
 | [E18](E18_repro/README.md) | 새로 받아 실행 | 빈 폴더에서 빌드 · 전체 실행 됨. YOLO 파이썬에 pyyaml 빠진 것을 고침 |
 | [E19](E19_two_sessions/README.md) | PC 두 대처럼 나누기 | 3/3 완료. 카메라 쓰는 노드를 시뮬 PC 에 모으면 1.7 MB/s |
+| [E20](E20_nav2_explore/README.md) | 탐색 이동을 Nav2 로 | 둘 다 3/3. 탐색 평균 DWA 184초, Nav2 324초 → DWA 유지 (브랜치 feature/int4-nav2explore) |
 | [지도 비교](E00_map_compare/README.md) | 매퍼와 SLAM 지도 | SLAM 벽의 99.9% 가 매퍼 벽과 일치 |
 
 센서 기록과 로그는 `~/ares_logs/int4slam/` 에 있고, 커밋하거나 올리지 않는다.
