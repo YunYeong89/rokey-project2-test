@@ -1,7 +1,7 @@
 {"conditions":"batch A, slam shadow, ray lidar, base yolo; speed limit dwa 1.0 / nav2 0.6 m/s","runs":{
 "S9_dwa_1":{"end":"COMPLETED","mission_s":160,"explore_s":152,"dist_m":87,"revisit":0.28,"zones":10,"stuck":0,"found":3},
 "S9_dwa_2":{"end":"COMPLETED","mission_s":227,"explore_s":216,"dist_m":95,"revisit":0.25,"zones":10,"stuck":0,"found":3},
-"S9_nav2_1":{"end":"TIMEOUT","mission_s":600,"explore_s":244,"dist_m":75,"revisit":0.37,"zones":8,"stuck":5,"found":3,"code":"before fixes"},
+"S9_nav2_1":{"end":"TIMEOUT","mission_s":600,"explore_s":244,"dist_m":75,"revisit":0.37,"zones":8,"stuck":5,"found":3,"left_building":true,"y_max_m":34.9,"code":"before fixes"},
 "S9_nav2_2":{"end":"TIMEOUT","mission_s":600,"explore_s":600,"dist_m":125,"revisit":0.40,"zones":10,"stuck":2,"found":3,"code":"fence fix only"},
 "S9_nav2_3":{"end":"COMPLETED","mission_s":370,"explore_s":351,"dist_m":144,"revisit":0.60,"zones":9,"stuck":0,"found":3,"code":"fence fix only"},
 "S9_nav2_4":{"end":"COMPLETED","mission_s":404,"explore_s":384,"dist_m":155,"revisit":0.56,"zones":10,"stuck":0,"found":3,"code":"final"},
