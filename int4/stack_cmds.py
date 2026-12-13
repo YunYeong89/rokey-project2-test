@@ -10,7 +10,7 @@ H = Path(__file__).resolve().parent; R = H.parent
 ROBOT_PC = ("sim", "filter", "mapper", "controller", "people", "head"); CONTROL_PC = ("planner", "bridge", "nav", "slam", "web")          # PC 두 대로 나눌 때 (MULTI_PC.md): 카메라를 쓰는 노드는 모두 시뮬 PC 에
 
 
-def build(D, stack="full", sim="--headless", slam="off", yolo="base", imgsz="416", only="", max_vx="1.0", wall_side="left", time_limit="600.0", side="off"):
+def build(D, stack="full", sim="--headless", slam="off", yolo="base", imgsz="416", only="", max_vx="1.0", wall_side="left", time_limit="600.0", side="off", wall_mode="both"):
     E = os.environ; DOM = E.get("ROS_DOMAIN_ID", "77"); ISAAC = E.get("ISAACSIM_DIR", str(Path.home() / "isaacsim"))
     if "--lidar1" not in sim: sim += " --lidar1 ray"          # robot1 라이다 기본값 (E13). 원래 RTX 라이다로 돌리려면 --sim "--lidar1 rtx ..."
     if side == "fov120": sim += " --cam-fov 120"          # 옆 사람 지나침 줄이기 (E25): off = 지금 그대로, turn = 멈춰서 몸을 돌려 봄, head = 머리 카메라, fov120 = 앞 카메라를 넓게
@@ -25,7 +25,7 @@ def build(D, stack="full", sim="--headless", slam="off", yolo="base", imgsz="416
     if stack in ("explore", "full"):
         C |= {"filter": ros + f"python3 {H}/robot_filter.py" + (" --flat" + " robot1" * ("--lidar1 ray" in sim) + " robot2" * ("--lidar2 ray" in sim) if "ray" in sim else "") + (" --slam" if slam != "off" else "") + st,
               "mapper": ros + t1 + "mapper " + ("--slam-on " if slam == "on" else "") + cam.format(d="/robot1/depth_map") + " --scan-topic /robot1/scan_map --odom-frame robot1/odom --base-frame robot1/base --min-obstacle-z 0.12 --max-obstacle-z 1.65 --depth-max-range 2.8 --lidar-max-range 12.0 --autosave-interval 20.0" + st,
-              "planner": ros + t1 + f"planner --base-frame robot1/base --goal-timeout 35.0 --replan-period 1.2 --wall-side {wall_side}" + (" --look-side" if side == "turn" else " --cam-half 57" if side == "fov120" else "") + st + fused,
+              "planner": ros + t1 + f"planner --base-frame robot1/base --goal-timeout 35.0 --replan-period 1.2 --wall-side {wall_side}" + (" --look-side" if side == "turn" else " --cam-half 57" if side == "fov120" else "") + (" --one-side" if wall_mode == "one_side" else "") + st + fused,
               "controller": ros + t1 + "controller " + cam.format(d="/robot1/camera/depth/image_raw") + f" --base-frame robot1/base --scan-topic /robot1/scan --max-vx {max_vx} --wall-side {wall_side}" + st + " -r /cmd_vel:=/robot1/cmd_vel_explore",
               "people": ros.replace("exec ", "exec nice -n 5 ") + f"{YPY} {H}/t1_nodes.py people --weights {YW} --imgsz {imgsz} --confidence 0.35 --rgb-topic /robot1/camera/image_raw " + cam.format(d="/robot1/camera/depth/image_raw") + st,
               "bridge": ros + f"python3 {H}/mission_bridge.py" + (" --slam-on" if slam == "on" else "") + st + fused}

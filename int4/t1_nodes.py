@@ -13,7 +13,7 @@ import cv2
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "isaacpjt" / "scripts"))
-kind = sys.argv.pop(1); LOOK = "--look-side" in sys.argv; LOOK and sys.argv.remove("--look-side"); HALF = 40.0
+kind = sys.argv.pop(1); ONE = "--one-side" in sys.argv; ONE and sys.argv.remove("--one-side"); LOOK = "--look-side" in sys.argv; LOOK and sys.argv.remove("--look-side"); HALF = 40.0
 if "--cam-half" in sys.argv: _k = sys.argv.index("--cam-half"); HALF = float(sys.argv[_k + 1]); del sys.argv[_k:_k + 2]          # 앞 카메라가 본 곳을 칠할 때 쓰는 반쪽 시야각
 SLAM_ON = "--slam-on" in sys.argv; SLAM_ON and sys.argv.remove("--slam-on"); OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))); OUT.mkdir(parents=True, exist_ok=True)
 from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
@@ -137,7 +137,8 @@ elif kind == "planner":
         def __init__(self, *a, **k):
             b = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(","))); k.update(explore_x_bounds=tuple(b[:2]), explore_y_bounds=tuple(b[2:]))
             super().__init__(*a, **k); self._gate(); self.side = None; self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.big = 0.0; self.shut_t = None; self.cleaned = None; self.ppl = []; self.again_seen = {}; self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
-            if LOOK: self.sidep = self.create_publisher(Float32MultiArray, "/robot1/look_side", 2); self.create_timer(0.2, self._side, callback_group=self._plan_cb_group)
+            self.sidep = self.create_publisher(Float32MultiArray, "/robot1/look_side", 2)
+            if LOOK: self.create_timer(0.2, self._side, callback_group=self._plan_cb_group)
 
         def on_gate(self, on):
             if on:          # 다시 시작: 지금 자리에서 새로 고른다 (쉬는 동안 시간 초과로 목표가 버려지지 않게)
@@ -231,6 +232,82 @@ elif kind == "planner":
             if not out and not self.said and (area > 30 or shut): self.said = True; self.get_logger().info(f"탐색 끝: 카메라로 안 본 곳 {rest:.1f} m2 남음 " + ("(길이 막혀 갇힘)" if shut else "(작은 구석 · 길을 못 찾은 곳)")); self.done.publish(Bool(data=True))
             return out or super()._extract_patrol_points(grid, blocked, ox, oy, res)
     M.Go2GlobalPlanner = Planner
+    if ONE:
+        import wall_follow as WF
+
+        SEEN, JUMP = float(os.environ.get("INT4_WALL_SEEN", "0.8")), float(os.environ.get("INT4_WALL_JUMP", "12"))          # 둘레를 이만큼 봤으면 들르지 않는다 / 벽을 따라 이만큼 앞까지 볼 곳이 없으면 이 벽은 끝
+
+        class OneSide(Planner):
+            """--wall-mode one_side: --wall-side 쪽 벽만 따라 돈다 (wall_follow.py). 목표는 닿거나 막힐 때까지 바꾸지 않는다. 벽을 다 돌면 남은 frontier · 안 본 곳으로 (원래 방식)"""
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k); self.phase = "wall"; self.goal = None; self.anchor = None; self.done_at = []; self.trail_ = []; self.skips = 0; self.band = None; self.peeked = []; self.peek = None; self.since = 0.0
+
+            def on_gate(self, on):
+                super().on_gate(on); self.goal = None; self.since = 0.0
+
+            def _build_cropped_cost_layers(self, m, rx, ry, now):
+                """벽 띠 (비용 0) 를 지금 따라가는 벽에만 준다. 반대쪽 벽 옆은 보통 비용"""
+                L = super()._build_cropped_cost_layers(m, rx, ry, now)
+                if L is not None:
+                    np = M.np; c = L[2]; c[c == 0.0] = 0.40
+                    if self.band is not None and self.phase == "wall":
+                        b, bx, by = self.band; r = L[6]; j, i = int(round((L[4] - bx) / r)), int(round((L[5] - by) / r)); h, w = c.shape; y0, y1, x0, x1 = max(0, -i), min(h, b.shape[0] - i), max(0, -j), min(w, b.shape[1] - j)
+                        if y0 < y1 and x0 < x1: q = np.zeros(c.shape, bool); q[y0:y1, x0:x1] = b[y0 + i:y1 + i, x0 + j:x1 + j]; c[q & (c == 0.40)] = 0.0
+                return L
+
+            def _seen(self, x, y, r=1.5):
+                """그 둘레 빈칸을 카메라가 본 비율"""
+                np = M.np; i = self._map_msg.info; g = np.asarray(self._map_msg.data, np.int8).reshape(i.height, i.width); a, b = int((y - i.origin.position.y) / i.resolution), int((x - i.origin.position.x) / i.resolution); k = int(r / i.resolution); s = np.s_[max(0, a - k):a + k + 1, max(0, b - k):b + k + 1]; f = (g[s] >= 0) & (g[s] < 90); return float((f & self.eye[s]).sum() / max(1, f.sum()))
+
+            def _plan_tick(self):
+                if not self.enabled: return
+                if self.phase == "wall" and self._wall_tick(): return
+                super()._plan_tick()
+
+            def _wall_tick(self):
+                m, p = self._map_msg, self._get_robot_pose(); now = self._now_sec()
+                if m is None or p is None or now <= 0: return False
+                self._look(); rx, ry, yaw = p; self._record_visited(rx, ry)
+                if self._start_sim is None: self._start_sim = now
+                with self._lock: req, self._pending_request = self._pending_request, None
+                L = self._build_cropped_cost_layers(m, rx, ry, now)
+                if L is None: return False
+                grid, blocked, soft, _near, ox, oy, res = L; np = M.np
+                if self.goal:
+                    d = M.math.hypot(self.goal[0] - rx, self.goal[1] - ry)
+                    if d < (0.6 if self.peek else 1.0):
+                        if self.peek:          # 문 안: 좌우를 둘러보고 나온다
+                            q = Float32MultiArray(); q.data = [float(yaw + 1.0), float(yaw - 1.0)]; self.sidep.publish(q); self.get_logger().info(f"[WALL] 문 안 ({rx:.1f}, {ry:.1f}) 둘러보기"); self.peek = None
+                        self.trail_.append(self.goal); self.goal = None; self.skips = 0
+                    elif req == "blacklist" or now - self.since > 25: self.get_logger().info(f"[WALL] ({self.goal[0]:.1f}, {self.goal[1]:.1f}) 에 못 감 → 벽을 따라 더 앞으로"); self.skips += 1; self.goal = None; self.peek = None
+                if self.goal is None and not self._next(grid, ox, oy, res, rx, ry, yaw, now): return False
+                path = self._plan_to(blocked, soft, ox, oy, res, rx, ry, *self.goal)
+                if path is None: self.skips += 1; self.goal = None; self.peek = None; return True
+                self._target = self.goal; self._path_world = path; self._target_assigned_sim = self.since; self._last_replan_sim = now; self._publish_path(); self._publish_state("ACTIVE"); self._publish_markers(rx, ry, f"WALL {self._wall_side}"); return True
+
+            def _next(self, grid, ox, oy, res, rx, ry, yaw, now):
+                W = WF.Walls(grid, ox, oy, res, (*self._x_bounds, *self._y_bounds), (rx, ry), 1 if self._wall_side == "left" else -1); h = M.math.hypot
+                for r in W.rooms:          # 지나는 길의 문: 아직 안 들여다봤고 카메라로도 안 본 방
+                    if h(r["door"][0] - rx, r["door"][1] - ry) < 2.0 and all(h(r["door"][0] - a, r["door"][1] - b) > 1.0 for a, b in self.peeked) and self._seen(*r["peek"], 1.2) < 0.8:
+                        self.peeked.append(r["door"]); self.goal = self.peek = r["peek"]; self.since = now; self.get_logger().info(f"[WALL] 문 ({r['door'][0]:.1f}, {r['door'][1]:.1f}) 안을 들여다봄, 안쪽 {r['area']:.0f} m2"); return True
+                n = W.nearest(self.anchor, None) if self.anchor else W.nearest((rx, ry), yaw, 1 if self._wall_side == "left" else -1)
+                if n is None or self.skips > 8: return self._finish("따라갈 벽이 없음")
+                k, i = n; q, s = W.loops[k]; far = 3.0 + 2.0 * self.skips; tot = s[-1]
+                while far < min(tot, 3.0 + 2.0 * self.skips + JUMP):
+                    g = W.ahead(k, i, far); wall = W.d[W.ij(g)] < 1.3
+                    if wall and self._seen(*g) < SEEN and h(g[0] - rx, g[1] - ry) > 1.2 and all(h(g[0] - a, g[1] - b) > 1.0 for a, b in self.trail_): break          # 벽이 없는 구간 (탐색 범위의 끝), 카메라로 이미 다 본 구간, 이미 들른 자리는 건너뛴다
+                    far += 1.0
+                else:
+                    self.done_at.append(q[::10]); rest = [(e, j) for j, (c, t) in enumerate(W.loops) if t[-1] >= 12 and j != k and not any(np_min(c, o) < 0.5 for o in self.done_at) for e in [np_min(c, M.np.array([[rx, ry]]))]]
+                    if not rest: return self._finish("벽을 한 바퀴 다 봄")
+                    c = W.loops[min(rest)[1]][0]; self.anchor = tuple(c[M.np.hypot(c[:, 0] - rx, c[:, 1] - ry).argmin()]); self.get_logger().info("[WALL] 다음 벽으로"); return self._next(grid, ox, oy, res, rx, ry, yaw, now) if len(self.done_at) < 8 else self._finish("벽이 너무 많음")
+                self.anchor = g; self.goal = g; self.since = now; self._step_count += 1; self.band = (W.lane(k, i), ox, oy); self.get_logger().info(f"[WALL #{self._step_count:03d}] {self._wall_side} 벽 → ({g[0]:.2f}, {g[1]:.2f}) 벽을 따라 {far:.0f} m 앞, 둘레 {tot:.0f} m"); return True
+
+            def _finish(self, why):
+                self.phase = "rest"; self.band = None; self._target = None; self.get_logger().info(f"[WALL] {why} → 남은 곳으로"); return False
+
+        def np_min(a, b): return float(M.np.hypot(a[::5, None, 0] - b[None, :, 0], a[::5, None, 1] - b[None, :, 1]).min())
+        M.Go2GlobalPlanner = OneSide
 elif kind == "controller":
     import go2_local_controller as M
 
