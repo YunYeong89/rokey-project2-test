@@ -17,6 +17,8 @@
 | [E13](E13_lidar1_full/README.md) | robot1 광선 라이다 | RTF 0.80 → 0.87, 두 배치 모두 더 빠름 → 기본값. 사람에게 충돌 모양이 없던 것을 고침 |
 | [E14](E14_slam_on/README.md) | --slam on 전체 임무 | 3번 모두 3/3 완료, 위치 오차 최대 0.07 m. RTF 는 그림자 모드와 같음 |
 | [E15](E15_missed_person/README.md) | 놓친 사람 | 휠체어에 가려 잠깐만 보임. 두 방향에서 다시 보러 가게 고침 (일부러 일으킨 시험으로 확인) |
+| [E18](E18_repro/README.md) | 새로 받아 실행 | 빈 폴더에서 빌드 · 전체 실행 됨. YOLO 파이썬에 pyyaml 빠진 것을 고침 |
+| [E19](E19_two_sessions/README.md) | PC 두 대처럼 나누기 | 3/3 완료. 카메라 쓰는 노드를 시뮬 PC 에 모으면 1.7 MB/s |
 | [지도 비교](E00_map_compare/README.md) | 매퍼와 SLAM 지도 | SLAM 벽의 99.9% 가 매퍼 벽과 일치 |
 
 센서 기록과 로그는 `~/ares_logs/int4slam/` 에 있고, 커밋하거나 올리지 않는다.

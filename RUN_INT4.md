@@ -2,23 +2,37 @@
 
 robot1(정찰)이 스스로 돌아다니며 지도를 만들고 사람을 찾는다 → 웹에 후보가 뜬다 → [지원] 을 누르거나 15초가 지나면 robot2(보급)가 다녀온다 → robot1 은 이어서 탐색하고 기지로 돌아온다.
 
-> **지도는 시뮬레이터 위치 기반 매핑이다.** `/robotN/odom` 은 Isaac 이 알려 주는 정답 위치이고, 매퍼는 그 위치에 라이다 · 깊이를 찍어 지도를 만든다.
-> SLAM 이나 위치 추정(AMCL)이 아니므로 실제 로봇에서는 위치 추정을 따로 붙여야 한다.
+> **위치는 시뮬레이터가 알려 준다.** `/robotN/odom` 은 Isaac 의 정답 위치다. 기본 실행 (`--slam off`) 은 그 위치에 라이다 · 깊이를 찍어 지도를 만든다.
+> `--slam on` 은 slam_toolbox 의 지도와 위치로 다니지만 odom 이 정답이라 쉬운 조건이다. 실제 로봇에 그대로 쓸 수 있다는 뜻은 아니다.
 
 ## 1. 필요한 것
-| 무엇 | 어디 (환경변수로 바꿀 수 있음) |
-|---|---|
-| Isaac Sim 5.1 | `ISAACSIM_DIR` (기본 `~/isaacsim`) |
-| ROS 2 Jazzy + Nav2 + rosbridge_suite | `/opt/ros/jazzy` |
-| ultralytics 가 있는 파이썬 (ROS 파이썬과 같은 3.12) | `YOLO_PY` (기본 `~/yolo_venv/bin/python`) |
-| YOLO 가중치 (커밋하지 않음) | `YOLO_WEIGHTS` (기본 저장소의 `yolo11n.pt`, 없으면 ultralytics 가 받는다) |
-| Node 20 이상 | 웹 빌드 |
-| 정책 · 씬 | test1 저장소에 있는 것 그대로 (mixed_74k, 병원 재난 씬) |
+Ubuntu 24.04, NVIDIA 그래픽카드 (RTX, 메모리 8 GB 이상. 실행 중 약 5.4 GB 사용), 인터넷 (로봇 · 병원 모델을 NVIDIA 서버에서 받는다).
+
+| 무엇 | 설치 | 다른 곳에 있으면 (환경변수) |
+|---|---|---|
+| Isaac Sim 5.1 | NVIDIA 안내대로 `~/isaacsim` 에 푼다 (`~/isaacsim/python.sh` 가 있어야 한다) | `ISAACSIM_DIR` |
+| ROS 2 Jazzy 와 꾸러미 | 아래 ① | (`/opt/ros/jazzy` 고정) |
+| YOLO 용 파이썬 | 아래 ② | `YOLO_PY` |
+| Node 20 이상 | `node --version` 으로 확인 | |
+
+```bash
+# ① ROS 꾸러미 (ROS 2 Jazzy 저장소가 등록되어 있어야 한다)
+sudo apt install ros-jazzy-desktop ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-slam-toolbox \
+     ros-jazzy-rosbridge-suite python3-colcon-common-extensions python3-opencv python3-pil python3-venv tmux ffmpeg
+
+# ② YOLO 용 파이썬. 시스템 파이썬 3.12 로 만들어야 rclpy 를 함께 쓸 수 있다. numpy 는 2 보다 낮아야 한다
+python3 -m venv ~/yolo_venv
+~/yolo_venv/bin/python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+~/yolo_venv/bin/python -m pip install ultralytics pyyaml "numpy<2" "opencv-python<4.12"
+```
+저장소에 이미 있는 것 (따로 받지 않는다): 걷기 정책 (mixed_74k), 병원 재난 씬, 기본 YOLO 가중치 `yolo11n.pt`.
 
 `ROS_DOMAIN_ID` 는 팀과 겹치지 않는 값을 쓴다 (기본 77).
 
-## 2. 빌드 (처음 한 번)
+## 2. 받기와 빌드 (처음 한 번)
+아래 명령은 모두 **저장소 맨 위 폴더**에서 실행한다. 폴더 이름과 위치는 아무 곳이나 된다.
 ```bash
+git clone -b feature/int4-slam https://github.com/qownsdud/ares.git ares-int4 && cd ares-int4
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install
 cd ui_web && npm ci && npm run build && cd ..
@@ -33,7 +47,7 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
     --sim "--headless --lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
 ```
 1. `~/ares_logs/int4/run1/up` 파일이 생기면 다 뜬 것 (보통 1분, 처음에는 재질 컴파일로 4분쯤).
-2. 브라우저에서 `http://localhost:5175` → **출동**. 첫 지도가 와야 눌린다 (출동 조건에 표시).
+2. 브라우저에서 `http://localhost:5175` → **출동**. 첫 지도가 와야 눌린다 (출동 조건에 표시). 막 켠 직후에는 "출동 불가 — 준비 안 됨" 이 뜰 수 있다. 10초쯤 뒤 다시 누른다.
 3. 후보 창이 뜨면 **지원 / 취소**. 15초 동안 안 누르면 자동 지원.
 4. 끄기: tmux 에서 `Ctrl+C` (모두 함께 꺼진다).
 
@@ -45,7 +59,7 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 | `--slam shadow` | slam_toolbox 를 옆에서 돌려 비교만 한다 (기본 `off`). 지도 `/slam/map`, TF `/slam/tf`. 탐색에는 영향이 없고 RTF 가 약 0.05 낮아진다 |
 | `--slam on` | slam_toolbox 의 지도와 위치로 실제 주행한다 ([결과](int4/slam_records/E14_slam_on/README.md)). 탐색기 · Nav2 · 웹은 SLAM 지도 + 깊이 장애물을 합친 지도를 쓴다 |
 | `--sim "--lidar1 rtx ..."` | robot1 라이다를 test1 원래 것 (RTX) 으로. 기본은 광선 라이다 `ray` ([이유](int4/slam_records/E13_lidar1_full/README.md)) |
-| `--only sim,filter,people` | 이 이름들만 띄운다 (PC 를 나눌 때) |
+| `--only sim,filter,people` | 이 이름들만 띄운다 (PC 를 나눌 때) ([MULTI_PC.md](int4/MULTI_PC.md)) |
 | `--max-vx 1.0` | robot1 탐색 속도 한도 [m/s] |
 | `--time-limit 600.0` | 임무 제한 시간 [s] (원본 180) |
 | `--sim "--lidar2 rtx"` | robot2 도 RTX 라이다 (RTF 가 0.76 으로 내려간다) |
@@ -111,12 +125,12 @@ Isaac 녹화는 화면 캡처가 아니라 뷰포트 렌더다: `<run>/rec.ctl` 
 관제가 목표를 취소하면 어댑터가 속도를 막고 정지시킨다. 다시 목표가 오면 이어서 탐색한다.
 
 ## 5. 알려진 문제
-- 지도는 시뮬레이터 정답 위치로 만든다 (맨 위 설명). 실제 로봇에 그대로 쓸 수 없다.
+- 위치는 시뮬레이터 정답이다 (맨 위 설명). 실제 로봇에 그대로 쓸 수 없다.
 - 휠체어를 사람으로 잘못 잡는 일이 있다 (최종 4번 중 1번). 웹에서 [취소] 로 거른다.
 - robot1 이 좁은 구석에서 잔해에 걸리면 10초 뒤 스스로 빼낸다. 그만큼 늦어진다.
 - 두 로봇이 좁은 통로에서 만나면 관제가 최대 15초씩 세운다.
 - 씬이 먼 벽을 지워 건물 밖이 빈 땅으로 보인다. `INT4_BOUNDS` 는 이 씬에만 맞는 값이다.
-- RTF 는 약 0.82 (RTX 5080 Laptop GPU, 녹화 포함). GPU 메모리 5.4 GB.
+- RTF 는 약 0.87 (RTX 5080 Laptop GPU, 녹화 끔. 녹화하면 0.85). GPU 메모리 5.4 GB.
 - 창 없이 (`--headless`) 만 시험했다. RViz 는 이 노트북에 없어 시험하지 않았다.
 
 ## 6. 결과와 영상
@@ -145,7 +159,7 @@ Isaac 녹화는 화면 캡처가 아니라 뷰포트 렌더다: `<run>/rec.ctl` 
 ## SLAM 을 더한 전체 실행 (창 모드, 녹화 없음)
 
 ```bash
-cd ~/ares-int4 && export ROS_DOMAIN_ID=77 && L=~/ares_logs/int4slam/live_$(date +%H%M) && mkdir -p $L && python3 int4/run.py --log $L --note $L/restarts.md --stack full --slam shadow --sim "--lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
+export ROS_DOMAIN_ID=77 && L=~/ares_logs/int4slam/live_$(date +%H%M) && mkdir -p $L && python3 int4/run.py --log $L --note $L/restarts.md --stack full --slam shadow --sim "--lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
 ```
 
 웹 http://localhost:5175 의 지도 칸 오른쪽 아래 [주행 지도 | SLAM 지도] 로 바꾼다. http://localhost:5175/?map=slam 이면 SLAM 지도로 시작한다. 끄기는 같은 창에서 Ctrl+C.
