@@ -20,7 +20,7 @@
 - 임무 차이 (2/3, 시간 초과) 는 SLAM 탓이 아니다. 그림자 모드는 탐색에 아무것도 주지 않는다
 
 ## 설정과 이유
-출발점: 우리 팀 `feature/int3-nav2-detect` 의 `int3/slam.yaml`, test1 의 `isaacpjt/config/nova_carter_slam.yaml`. 값마다의 이유는 `int4/config/slam_int4.yaml` 주석에 있다.
+출발점: 우리 팀 [`int3-nav2` 태그](https://github.com/qownsdud/ares/tree/int3-nav2) (옛 `feature/int3-nav2-detect`) 의 [`int3/slam.yaml`](https://github.com/qownsdud/ares/blob/int3-nav2/int3/slam.yaml), test1 의 `isaacpjt/config/nova_carter_slam.yaml`. 값마다의 이유는 `int4/config/slam_int4.yaml` 주석에 있다.
 
 지시와 다르게 한 것:
 | 지시 | 실제 | 이유 |

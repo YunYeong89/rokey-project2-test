@@ -37,6 +37,10 @@ colcon build --symlink-install
 source install/setup.bash
 ```
 
+## 로봇 2대 전체 시나리오 (int4)
+
+정찰로봇이 돌아다니며 사람을 찾고 보급로봇이 다녀오는 전체 시나리오는 [RUN_INT4.md](RUN_INT4.md) 를 따라 한다 (설치, 빌드, 실행, 웹 화면).
+
 ## Git Guidelines
 
 * `build/`, `install/`, `log/`는 커밋하지 않습니다.
