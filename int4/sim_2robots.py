@@ -18,7 +18,7 @@ ap.add_argument("--people-solid", choices=("on", "off"), default="on", help="사
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
 ap.add_argument("--lidar1", choices=("rtx", "ray"), default="ray", help="robot1 라이다: rtx (test1 원래 값) 또는 ray (기본, 광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
-ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
+ap.add_argument("--state-topics", action="store_true", help="odom 오차 시험용: /robot1/joint_states, /robot1/imu (200 Hz), /robot1/ground_truth (50 Hz) 도 낸다 (기본 끔)"); ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
 ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선 라이다 /robot1/scan_ray (720줄, 10 Hz). 화면 갱신이 밀려도 빠지는 구간이 없다")
 A = ap.parse_args()
@@ -91,9 +91,10 @@ class Robot:
                 o = np.concatenate([w * 0.25, g, self.cmd * CMD_SCALE, q[self.s2m] - T1.MOE_DEFAULT_POS, qd[self.s2m] * 0.05, self.act]).astype(np.float32)
                 with torch.no_grad(): self.act = np.clip(self.policy(torch.from_numpy(o)[None])[0].numpy(), -10, 10).astype(np.float32)
                 self.target = (T1.MOE_DEFAULT_POS + self.act * 0.25)[self.m2s]
-        self.art.apply_action(ArticulationAction(joint_efforts=np.clip(KP * (self.target - q) - KD * qd, -self.lim, self.lim))); self.step += 1
+        eff = np.clip(KP * (self.target - q) - KD * qd, -self.lim, self.lim); self.art.apply_action(ArticulationAction(joint_efforts=eff)); self.step += 1
+        if self.rec is not None: self.rec.append((q, qd, eff, *self.art.get_world_pose(), self.art.get_linear_velocity(), self.art.get_angular_velocity()))
 
-    yaw = 0.0
+    yaw = 0.0; rec = None; v_old = None
 
     def read(self):
         self.pos, self.q = self.art.get_world_pose(); self.R = quat_to_rot_matrix(self.q); self.yaw = math.atan2(self.R[1, 0], self.R[0, 0])
@@ -208,6 +209,22 @@ class Ros:
         m = self.TF(); m.header.stamp = self.stamp(t); m.header.frame_id = parent; m.child_frame_id = child; v, o = m.transform.translation, m.transform.rotation
         v.x, v.y, v.z = map(float, p); o.w, o.x, o.y, o.z = map(float, q); return m
 
+    def state_topics(self):
+        """--state-topics: 물리 한 칸 (1/200 초) 마다 모은 관절 · IMU 를 그 시각으로, 정답 위치는 화면 한 장마다. IMU 는 잡음이 없는 값이다: 각속도 (몸 기준), 가속도 (몸 기준, 중력 포함: 가만히 서 있으면 z = +9.81)"""
+        from nav_msgs.msg import Odometry
+        from sensor_msgs.msg import Imu, JointState
+        n = self.n; self.Imu, self.JS = Imu, JointState; self.imup = n.create_publisher(Imu, "/robot1/imu", 50); self.jsp = n.create_publisher(JointState, "/robot1/joint_states", 50); self.gtp = n.create_publisher(Odometry, "/robot1/ground_truth", 10); self.robots[0].rec = []
+
+    def publish_state(self, t):
+        r = self.robots[0]; B, r.rec = r.rec, []; names = list(r.art.dof_names)
+        for i, (q, qd, eff, _pos, quat, v, w) in enumerate(B):
+            st = self.stamp(max(0.0, t - (len(B) - 1 - i) / 200)); R = quat_to_rot_matrix(quat); acc = (v - r.v_old) * 200 if r.v_old is not None else np.zeros(3); r.v_old = v
+            j = self.JS(); j.header.stamp = st; j.name = names; j.position, j.velocity, j.effort = q.astype(float).tolist(), qd.astype(float).tolist(), eff.astype(float).tolist(); self.jsp.publish(j)
+            m = self.Imu(); m.header.stamp = st; m.header.frame_id = "robot1/base"; a = R.T @ (acc + [0, 0, 9.81]); g = R.T @ w; o = m.orientation; o.w, o.x, o.y, o.z = map(float, quat)
+            m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z = map(float, a); m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z = map(float, g); self.imup.publish(m)
+        m = self.Odom(); m.header.stamp = self.stamp(t); m.header.frame_id = "map"; m.child_frame_id = "robot1/base"; p = m.pose.pose; p.position.x, p.position.y, p.position.z = map(float, r.pos); p.orientation.w, p.orientation.x, p.orientation.y, p.orientation.z = map(float, r.q)
+        tw = m.twist.twist; tw.linear.x, tw.linear.y, tw.linear.z = map(float, r.v); tw.angular.x, tw.angular.y, tw.angular.z = map(float, r.w); self.gtp.publish(m)
+
     def publish(self, t):
         self.tfp.publish(self.TFM(transforms=[self.tf(f"{r.ns}/odom", f"{r.ns}/base", r.pos, r.q, t) for r in self.robots]))
         for r in self.robots:
@@ -276,7 +293,7 @@ def main():
     world.add_physics_callback("int4", lambda _dt: [r.physics() for r in robots]); world.play(); world.step(render=True)
     for r in robots: r.read()
     from omni.physx import get_physx_scene_query_interface
-    ros = Ros(robots); sq = get_physx_scene_query_interface()
+    ros = Ros(robots); A.state_topics and ros.state_topics(); sq = get_physx_scene_query_interface()
     tr = csv.writer(open(A.trace, "w", newline="", buffering=1)) if A.trace else None
     if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
     sweeps = {**({"robot2": Sweep(sq, r2, 360)} if A.lidar2 == "ray" else {}), **({"robot1": Sweep(sq, r1, 720, z=0.47, rmax=30.0 if A.lidar1 == "ray" else 12.0)} if A.slam_scan or A.lidar1 == "ray" else {})}; ray_ms = 0.0
@@ -293,6 +310,7 @@ def main():
             if k % 25 == 0 and t - r.last_fall > 3 and r.R[2, 2] > 0.95: r.trail = (r.trail + [(float(r.pos[0]), float(r.pos[1]), r.yaw)])[-6:]
             if tr and k % 10 == 0: tr.writerow([round(time.time(), 2), round(t, 2), r.ns, *[round(float(x), 3) for x in (*r.pos, r.yaw, r.R[2, 2], *r.cmd, *r.v[:2], r.w[2])], r.falls])
         ros.publish(t)
+        if A.state_topics: ros.publish_state(t)
         c0 = time.perf_counter()
         for ns, sw in sweeps.items():
             o = sw.tick()
