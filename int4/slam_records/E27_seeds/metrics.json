@@ -646,5 +646,678 @@
    4,
    4
   ]
+ },
+ "confirm_11_20": {
+  "runs": [
+   {
+    "seed": 11,
+    "end": "COMPLETED",
+    "found": 3,
+    "people": 3,
+    "poses": {
+     "stand": [
+      1,
+      1
+     ],
+     "side": [
+      2,
+      2
+     ]
+    },
+    "false": 1,
+    "support": "4/4",
+    "mission_s": 337,
+    "first_s": 17.9,
+    "all_found_s": 117.3,
+    "person_s": [
+     17.9,
+     40.4,
+     117.3
+    ],
+    "map_cov": 0.99,
+    "cam_cov": 0.998,
+    "map_t90": 157,
+    "cam_t90": 137,
+    "response_s": [
+     22.8,
+     16.8,
+     34.9,
+     44.6
+    ],
+    "yields": 9,
+    "robots_min": 0.92,
+    "falls": 0,
+    "stuck": 0,
+    "rtf_mean": 0.8759420289855072,
+    "rtf_min": 0.83,
+    "slam_mean": 0.03428544790246877,
+    "slam_max": 0.08097653981246591,
+    "entries": 11,
+    "passed": 2,
+    "new": 0,
+    "passed_new": 0,
+    "pos_err": [
+     0.21,
+     0.12,
+     0.06
+    ]
+   },
+   {
+    "seed": 12,
+    "end": "COMPLETED",
+    "found": 3,
+    "people": 3,
+    "poses": {
+     "stand": [
+      1,
+      1
+     ],
+     "side": [
+      2,
+      2
+     ]
+    },
+    "false": 1,
+    "support": "4/4",
+    "mission_s": 282,
+    "first_s": 3.0,
+    "all_found_s": 107.8,
+    "person_s": [
+     3.0,
+     107.8,
+     34.0
+    ],
+    "map_cov": 0.985,
+    "cam_cov": 0.998,
+    "map_t90": 110,
+    "cam_t90": 130,
+    "response_s": [
+     40.2,
+     32.2,
+     64.9,
+     51.1
+    ],
+    "yields": 1,
+    "robots_min": 1.66,
+    "falls": 0,
+    "stuck": 3,
+    "rtf_mean": 0.8641379310344829,
+    "rtf_min": 0.83,
+    "slam_mean": 0.04599239934888751,
+    "slam_max": 0.1559674645559132,
+    "entries": 6,
+    "passed": 0,
+    "new": 0,
+    "passed_new": 0,
+    "pos_err": [
+     0.09,
+     0.16,
+     0.1
+    ]
+   },
+   {
+    "seed": 13,
+    "end": "COMPLETED",
+    "found": 3,
+    "people": 3,
+    "poses": {
+     "prone": [
+      1,
+      1
+     ],
+     "stand": [
+      2,
+      2
+     ]
+    },
+    "false": 2,
+    "support": "5/5",
+    "mission_s": 249,
+    "first_s": 0.0,
+    "all_found_s": 62.5,
+    "person_s": [
+     62.5,
+     35.2,
+     -7.1
+    ],
+    "map_cov": 0.966,
+    "cam_cov": 0.991,
+    "map_t90": 158,
+    "cam_t90": 143,
+    "response_s": [
+     28.8,
+     39.3,
+     65.9,
+     129.1,
+     120.8
+    ],
+    "yields": 2,
+    "robots_min": 0.87,
+    "falls": 0,
+    "stuck": 0,
+    "rtf_mean": 0.8603921568627452,
+    "rtf_min": 0.82,
+    "slam_mean": 0.020311549780625524,
+    "slam_max": 0.04870831551183019,
+    "entries": 8,
+    "passed": 2,
+    "new": 0,
+    "passed_new": 0,
+    "pos_err": [
+     0.21,
+     0.21,
+     0.16
+    ]
+   },
+   {
+    "seed": 14,
+    "end": "COMPLETED",
+    "found": 3,
+    "people": 3,
+    "poses": {
+     "side": [
+      1,
+      1
+     ],
+     "prone": [
+      1,
+      1
+     ],
+     "stand": [
+      1,
+      1
+     ]
+    },
+    "false": 0,
+    "support": "3/3",
+    "mission_s": 182,
+    "first_s": 15.8,
+    "all_found_s": 71.3,
+    "person_s": [
+     70.2,
+     15.8,
+     71.3
+    ],
+    "map_cov": 0.99,
+    "cam_cov": 0.996,
+    "map_t90": 109,
+    "cam_t90": 91,
+    "response_s": [
+     50.2,
+     42.3,
+     77.8
+    ],
+    "yields": 1,
+    "robots_min": 1.67,
+    "falls": 0,
+    "stuck": 0,
+    "rtf_mean": 0.863157894736842,
+    "rtf_min": 0.82,
+    "slam_mean": 0.031813431095147206,
+    "slam_max": 0.13099267155074015,
+    "entries": 7,
+    "passed": 1,
+    "new": 1,
+    "passed_new": 0,
+    "pos_err": [
+     0.39,
+     0.24,
+     0.15
+    ]
+   },
+   {
+    "seed": 15,
+    "end": "COMPLETED",
+    "found": 3,
+    "people": 3,
+    "poses": {
+     "stand": [
+      1,
+      1
+     ],
+     "side": [
+      1,
+      1
+     ],
+     "prone": [
+      1,
+      1
+     ]
+    },
+    "false": 0,
+    "support": "3/3",
+    "mission_s": 355,
+    "first_s": 0.0,
+    "all_found_s": 125.9,
+    "person_s": [
+     125.9,
+     125.1,
+     -7.4
+    ],
+    "map_cov": 0.991,
+    "cam_cov": 1.0,
+    "map_t90": 180,
+    "cam_t90": 186,
+    "response_s": [
+     112.4,
+     26.8,
+     57.7
+    ],
+    "yields": 8,
+    "robots_min": 1.0,
+    "falls": 0,
+    "stuck": 15,
+    "rtf_mean": 0.866111111111111,
+    "rtf_min": 0.82,
+    "slam_mean": 0.02107175428935205,
+    "slam_max": 0.1789706121127155,
+    "entries": 17,
+    "passed": 4,
+    "new": 0,
+    "passed_new": 0,
+    "pos_err": [
+     0.22,
+     0.1,
+     0.16
+    ]
+   },
+   {
+    "seed": 16,
+    "end": "COMPLETED",
+    "found": 3,
+    "people": 3,
+    "poses": {
+     "side": [
+      1,
+      1
+     ],
+     "prone": [
+      1,
+      1
+     ],
+     "stand": [
+      1,
+      1
+     ]
+    },
+    "false": 0,
+    "support": "2/3",
+    "mission_s": 321,
+    "first_s": 9.2,
+    "all_found_s": 189.2,
+    "person_s": [
+     189.2,
+     9.2,
+     55.1
+    ],
+    "map_cov": 0.993,
+    "cam_cov": 1.0,
+    "map_t90": 147,
+    "cam_t90": 185,
+    "response_s": [
+     94.5,
+     95.6
+    ],
+    "yields": 6,
+    "robots_min": 0.71,
+    "falls": 0,
+    "stuck": 9,
+    "rtf_mean": 0.866969696969697,
+    "rtf_min": 0.82,
+    "slam_mean": 0.03741583044117034,
+    "slam_max": 0.12497683785406065,
+    "entries": 8,
+    "passed": 0,
+    "new": 0,
+    "passed_new": 0,
+    "pos_err": [
+     0.25,
+     0.21,
+     0.16
+    ]
+   },
+   {
+    "seed": 17,
+    "end": "COMPLETED",
+    "found": 3,
+    "people": 3,
+    "poses": {
+     "prone": [
+      1,
+      1
+     ],
+     "side": [
+      2,
+      2
+     ]
+    },
+    "false": 2,
+    "support": "5/5",
+    "mission_s": 421,
+    "first_s": 9.4,
+    "all_found_s": 118.9,
+    "person_s": [
+     118.9,
+     97.2,
+     9.4
+    ],
+    "map_cov": 0.991,
+    "cam_cov": 1.0,
+    "map_t90": 101,
+    "cam_t90": 137,
+    "response_s": [
+     38.3,
+     39.7,
+     79.4,
+     23.3,
+     42.7
+    ],
+    "yields": 6,
+    "robots_min": 0.88,
+    "falls": 0,
+    "stuck": 0,
+    "rtf_mean": 0.8634883720930233,
+    "rtf_min": 0.81,
+    "slam_mean": 0.04070700451723841,
+    "slam_max": 0.11828051403337755,
+    "entries": 12,
+    "passed": 0,
+    "new": 2,
+    "passed_new": 0,
+    "pos_err": [
+     0.23,
+     0.03,
+     0.14
+    ]
+   },
+   {
+    "seed": 18,
+    "end": "COMPLETED",
+    "found": 3,
+    "people": 3,
+    "poses": {
+     "stand": [
+      1,
+      1
+     ],
+     "prone": [
+      2,
+      2
+     ]
+    },
+    "false": 3,
+    "support": "6/6",
+    "mission_s": 375,
+    "first_s": 6.8,
+    "all_found_s": 113.6,
+    "person_s": [
+     113.6,
+     7.7,
+     6.8
+    ],
+    "map_cov": 0.991,
+    "cam_cov": 0.999,
+    "map_t90": 183,
+    "cam_t90": 188,
+    "response_s": [
+     31.8,
+     59.7,
+     33.9,
+     54.8,
+     82.1,
+     33.7
+    ],
+    "yields": 3,
+    "robots_min": 0.91,
+    "falls": 0,
+    "stuck": 3,
+    "rtf_mean": 0.8607894736842105,
+    "rtf_min": 0.82,
+    "slam_mean": 0.05386811077685932,
+    "slam_max": 0.2372646202028447,
+    "entries": 13,
+    "passed": 2,
+    "new": 1,
+    "passed_new": 1,
+    "pos_err": [
+     0.29,
+     0.25,
+     0.32
+    ]
+   },
+   {
+    "seed": 19,
+    "end": "COMPLETED",
+    "found": 3,
+    "people": 3,
+    "poses": {
+     "prone": [
+      2,
+      2
+     ],
+     "stand": [
+      1,
+      1
+     ]
+    },
+    "false": 1,
+    "support": "4/4",
+    "mission_s": 202,
+    "first_s": 13.0,
+    "all_found_s": 72.1,
+    "person_s": [
+     13.0,
+     15.5,
+     72.1
+    ],
+    "map_cov": 0.986,
+    "cam_cov": 0.991,
+    "map_t90": 142,
+    "cam_t90": 119,
+    "response_s": [
+     36.8,
+     84.8,
+     96.0,
+     104.8
+    ],
+    "yields": 3,
+    "robots_min": 0.57,
+    "falls": 0,
+    "stuck": 0,
+    "rtf_mean": 0.8580952380952382,
+    "rtf_min": 0.81,
+    "slam_mean": 0.015502737510684591,
+    "slam_max": 0.056395921838374934,
+    "entries": 6,
+    "passed": 0,
+    "new": 0,
+    "passed_new": 0,
+    "pos_err": [
+     0.23,
+     0.23,
+     0.02
+    ]
+   },
+   {
+    "seed": 20,
+    "end": "COMPLETED",
+    "found": 3,
+    "people": 3,
+    "poses": {
+     "stand": [
+      2,
+      2
+     ],
+     "side": [
+      1,
+      1
+     ]
+    },
+    "false": 0,
+    "support": "3/3",
+    "mission_s": 296,
+    "first_s": 1.5,
+    "all_found_s": 72.8,
+    "person_s": [
+     1.5,
+     72.8,
+     36.2
+    ],
+    "map_cov": 0.993,
+    "cam_cov": 0.998,
+    "map_t90": 96,
+    "cam_t90": 96,
+    "response_s": [
+     60.0,
+     55.3,
+     52.5
+    ],
+    "yields": 2,
+    "robots_min": 0.86,
+    "falls": 0,
+    "stuck": 0,
+    "rtf_mean": 0.8749180327868852,
+    "rtf_min": 0.83,
+    "slam_mean": 0.021067362841494245,
+    "slam_max": 0.07208945831396026,
+    "entries": 9,
+    "passed": 2,
+    "new": 2,
+    "passed_new": 1,
+    "pos_err": [
+     0.13,
+     0.17,
+     0.04
+    ]
+   }
+  ],
+  "summary": {
+   "mission_s": [
+    302,
+    75.66740087749515,
+    182,
+    421,
+    10
+   ],
+   "first_s": [
+    7.66,
+    6.521622156760966,
+    0.0,
+    17.9,
+    10
+   ],
+   "all_found_s": [
+    105.14,
+    38.025932671738055,
+    62.5,
+    189.2,
+    10
+   ],
+   "map_cov": [
+    0.9876,
+    0.008030497424748295,
+    0.966,
+    0.993,
+    10
+   ],
+   "cam_cov": [
+    0.9971,
+    0.003446415206816758,
+    0.991,
+    1.0,
+    10
+   ],
+   "map_t90": [
+    138.3,
+    32.32491299292235,
+    96,
+    183,
+    10
+   ],
+   "cam_t90": [
+    141.2,
+    35.48959158839548,
+    91,
+    188,
+    10
+   ],
+   "false": [
+    1,
+    1.0540925533894598,
+    0,
+    3,
+    10
+   ],
+   "yields": [
+    4.1,
+    2.923088169119167,
+    1,
+    9,
+    10
+   ],
+   "robots_min": [
+    1.005,
+    0.36797493876017634,
+    0.57,
+    1.67,
+    10
+   ],
+   "stuck": [
+    3,
+    5.0990195135927845,
+    0,
+    15,
+    10
+   ],
+   "falls": [
+    0,
+    0.0,
+    0,
+    0,
+    10
+   ],
+   "rtf_mean": [
+    0.8654001936359743,
+    0.005912943599504567,
+    0.8580952380952382,
+    0.8759420289855072,
+    10
+   ],
+   "rtf_min": [
+    0.821,
+    0.007378647873726188,
+    0.81,
+    0.83,
+    10
+   ],
+   "slam_mean": [
+    0.032203562850392796,
+    0.012612678828037448,
+    0.015502737510684591,
+    0.05386811077685932,
+    10
+   ],
+   "slam_max": [
+    0.12046229557862831,
+    0.05926854462648293,
+    0.04870831551183019,
+    0.2372646202028447,
+    10
+   ]
+  },
+  "poses": {
+   "stand": [
+    11,
+    11
+   ],
+   "side": [
+    10,
+    10
+   ],
+   "prone": [
+    9,
+    9
+   ]
+  }
  }
 }
