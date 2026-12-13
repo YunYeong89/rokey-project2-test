@@ -9,7 +9,7 @@ from pathlib import Path
 
 H = Path(__file__).resolve().parent; R = H.parent; E = os.environ
 ap = argparse.ArgumentParser(); ap.add_argument("--log", required=True); ap.add_argument("--stack", default="full", choices=("sim", "explore", "nav", "full")); ap.add_argument("--sim", default="--headless", help="sim_2robots.py 인자")
-ap.add_argument("--slam", default="off", choices=("off", "shadow", "on"), help="slam_toolbox: shadow = 옆에서 지도만 만들고 비교 (기존 지도 · TF 에 영향 없음), on = SLAM 지도와 위치로 실제 주행 (/map, map → robot1/odom)"); ap.add_argument("--only", default="", help="이 이름들만 띄운다 (PC 를 나눌 때). 예: sim,filter,people  이름: sim filter mapper planner controller people bridge slam nav web. 나머지 인자는 모든 PC 에 똑같이 준다"); ap.add_argument("--max-vx", default="1.0"); ap.add_argument("--wall-side", default="left"); ap.add_argument("--time-limit", default="600.0"); ap.add_argument("--note", default=str(R / "NIGHT_LOG.md")); A = ap.parse_args()
+ap.add_argument("--slam", default="off", choices=("off", "shadow", "on"), help="slam_toolbox: shadow = 옆에서 지도만 만들고 비교 (기존 지도 · TF 에 영향 없음), on = SLAM 지도와 위치로 실제 주행 (/map, map → robot1/odom)"); ap.add_argument("--explore", default="dwa", choices=("dwa", "nav2"), help="robot1 탐색 이동: dwa = test1 길 · DWA (기본), nav2 = 목표만 탐색기가 고르고 길과 이동은 Nav2"); ap.add_argument("--only", default="", help="이 이름들만 띄운다 (PC 를 나눌 때). 예: sim,filter,people  이름: sim filter mapper planner controller people bridge slam nav web. 나머지 인자는 모든 PC 에 똑같이 준다"); ap.add_argument("--max-vx", default="1.0"); ap.add_argument("--wall-side", default="left"); ap.add_argument("--time-limit", default="600.0"); ap.add_argument("--note", default=str(R / "NIGHT_LOG.md")); A = ap.parse_args()
 if "--lidar1" not in A.sim: A.sim += " --lidar1 ray"          # robot1 라이다 기본값 (E13). 원래 RTX 라이다로 돌리려면 --sim "--lidar1 rtx ..."
 D = Path(A.log).expanduser(); D.mkdir(parents=True, exist_ok=True); DOM = E.get("ROS_DOMAIN_ID", "77"); ISAAC = E.get("ISAACSIM_DIR", str(Path.home() / "isaacsim"))
 YPY = E.get("YOLO_PY", str(Path.home() / "yolo_venv/bin/python")); YW = E.get("YOLO_WEIGHTS", str(R / "yolo11n.pt")); WEB = E.get("WEB_PORT", "5175")
@@ -22,13 +22,14 @@ C = {"sim": isaac + f"{H}/sim_2robots.py --trace {D}/trace.csv {shlex.join(shlex
 if A.stack in ("explore", "full"):
     C |= {"filter": ros + f"python3 {H}/robot_filter.py" + (" --flat" + " robot1" * ("--lidar1 ray" in A.sim) + " robot2" * ("--lidar2 ray" in A.sim) if "ray" in A.sim else "") + (" --slam" if A.slam != "off" else "") + st,
           "mapper": ros + t1 + "mapper " + ("--slam-on " if A.slam == "on" else "") + cam.format(d="/robot1/depth_map") + " --scan-topic /robot1/scan_map --odom-frame robot1/odom --base-frame robot1/base --min-obstacle-z 0.12 --max-obstacle-z 1.65 --depth-max-range 2.8 --lidar-max-range 12.0 --autosave-interval 20.0" + st,
-          "planner": ros + t1 + f"planner --base-frame robot1/base --goal-timeout 35.0 --replan-period 1.2 --wall-side {A.wall_side}" + st + fused,
+          "planner": ros + t1 + "planner " + ("--nav2 " if A.explore == "nav2" else "") + f"--base-frame robot1/base --goal-timeout 35.0 --replan-period 1.2 --wall-side {A.wall_side}" + st + fused,
           "controller": ros + t1 + "controller " + cam.format(d="/robot1/camera/depth/image_raw") + f" --base-frame robot1/base --scan-topic /robot1/scan --max-vx {A.max_vx} --wall-side {A.wall_side}" + st + " -r /cmd_vel:=/robot1/cmd_vel_explore",
           "people": ros.replace("exec ", "exec nice -n 5 ") + f"{YPY} {H}/t1_nodes.py people --weights {YW} --confidence 0.35 --rgb-topic /robot1/camera/image_raw " + cam.format(d="/robot1/camera/depth/image_raw") + st,
-          "bridge": ros + f"python3 {H}/mission_bridge.py" + (" --slam-on" if A.slam == "on" else "") + st + fused}
+          "bridge": ros + f"python3 {H}/mission_bridge.py" + (" --explore-nav2" if A.explore == "nav2" else "") + (" --slam-on" if A.slam == "on" else "") + st + fused}
 if A.slam != "off": C |= {"slam": ros + f"ros2 launch {H}/slam.launch.py mode:={A.slam}"}
 if A.stack == "full":
     C |= {"nav": ros + f"ros2 launch {H}/nav.launch.py time_limit:={A.time_limit}", "web": f"cd {R}/ui_web; exec npx vite preview --port {WEB} --strictPort"}
+if A.explore == "nav2": C.pop("controller", None)          # DWA 는 띄우지 않는다
 if A.only:
     want = [n.strip() for n in A.only.split(",") if n.strip()]; bad = [n for n in want if n not in C]
     if bad: raise SystemExit(f"--only 에 모르는 이름: {bad}. 지금 설정에서 쓸 수 있는 이름: {list(C)}")

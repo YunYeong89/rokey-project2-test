@@ -13,7 +13,7 @@ import cv2
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "isaacpjt" / "scripts"))
-kind = sys.argv.pop(1); SLAM_ON = "--slam-on" in sys.argv; SLAM_ON and sys.argv.remove("--slam-on"); OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))); OUT.mkdir(parents=True, exist_ok=True)
+kind = sys.argv.pop(1); NAV2 = "--nav2" in sys.argv; NAV2 and sys.argv.remove("--nav2"); SLAM_ON = "--slam-on" in sys.argv; SLAM_ON and sys.argv.remove("--slam-on"); OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))); OUT.mkdir(parents=True, exist_ok=True)
 from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
 from std_msgs.msg import Bool, String  # noqa: E402
 sys.path.insert(0, str(HERE)); from clean_map import clean  # noqa: E402
@@ -190,6 +190,58 @@ elif kind == "planner":
             if not out and not self.said and (area > 30 or shut): self.said = True; self.get_logger().info(f"탐색 끝: 카메라로 안 본 곳 {rest:.1f} m2 남음 " + ("(길이 막혀 갇힘)" if shut else "(작은 구석 · 길을 못 찾은 곳)")); self.done.publish(Bool(data=True))
             return out or super()._extract_patrol_points(grid, blocked, ox, oy, res)
     M.Go2GlobalPlanner = Planner
+    if NAV2:
+        from action_msgs.msg import GoalStatus
+        from nav2_msgs.action import NavigateToPose
+        from rclpy.action import ActionClient
+
+        class Nav2Planner(Planner):
+            """--explore nav2: 어디로 갈지만 고르고 (frontier, 안 본 곳), 길과 이동은 Nav2 에 맡긴다. 목표는 벽 · 가구에서 0.8 m 떨어진 가장 가까운 자리로 옮긴다"""
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k); self.ac = ActionClient(self, NavigateToPose, "/robot1/nav2_navigate"); self.asked = None; self.h = None; self.n = 0; self.again = {}
+
+            def on_gate(self, on):
+                super().on_gate(on)
+                if not on: self._drop()
+
+            def _drop(self):
+                self.n += 1; self.asked = None
+                if self.h: self.h.cancel_goal_async(); self.h = None
+
+            def _off_wall(self, t):
+                """t 에서 2 m 안, 지금 자리에서 이어진 빈칸 가운데 벽에서 0.8 m 넘게 떨어진 가장 가까운 자리. 없으면 가장 넉넉한 자리"""
+                np = M.np; m = self._map_msg; i = m.info; res = i.resolution; g = np.asarray(m.data, np.int8).reshape(i.height, i.width); d = cv2.distanceTransform(((g >= 0) & (g < 90)).astype(np.uint8), cv2.DIST_L2, 5) * res
+                _n, L = cv2.connectedComponents((d > 0.35).astype(np.uint8), connectivity=4); p = self._get_robot_pose(); r, c = int((p[1] - i.origin.position.y) / res), int((p[0] - i.origin.position.x) / res); box = L[max(0, r - 8):r + 9, max(0, c - 8):c + 9]; ids = box[box > 0]
+                yy, xx = np.mgrid[:i.height, :i.width]; X, Y = i.origin.position.x + (xx + .5) * res, i.origin.position.y + (yy + .5) * res; far = np.hypot(X - t[0], Y - t[1]); b, e = self._x_bounds, self._y_bounds; ok = (far < 2.0) & (L > 0) & (X > b[0] - .4) & (X < b[1] + .4) & (Y > e[0] - .4) & (Y < e[1] + .4)
+                if len(ids): ok &= L == np.bincount(ids).argmax()
+                if not ok.any(): return t
+                best = np.where(ok & (d >= 0.8), far, 99.0)
+                if best.min() > 50: best = np.where(ok, -d, 99.0)
+                v, u = np.unravel_index(best.argmin(), best.shape); return float(X[v, u]), float(Y[v, u])
+
+            def _plan_tick(self):
+                super()._plan_tick(); self._dead_end_check_until_sim = 0.0          # 막다른 곳 둘러보기는 DWA 가 하는 동작이라 쓰지 않는다
+                if not self.enabled: return
+                t = self._target
+                if t is None: self._drop() if self.asked else None; return
+                if t == self.asked or not self.ac.server_is_ready(): return
+                k = (round(t[0], 1), round(t[1], 1)); self.again[k] = self.again.get(k, 0) + 1
+                if self.again[k] > 3: self._drop(); self._over(False, self.n); return          # 보급로봇에게 비켜 주느라 같은 곳을 되풀이한다 (예: 보급로봇 기지 자리) → 버린다
+                self._drop(); self.asked = t; n = self.n; s = self._off_wall(t); q = NavigateToPose.Goal(); q.pose.header.frame_id = "map"; q.pose.header.stamp = self.get_clock().now().to_msg(); q.pose.pose.position.x, q.pose.pose.position.y = s; q.pose.pose.orientation.w = 1.0
+                self.get_logger().info(f"[NAV2] 목표 ({t[0]:.2f}, {t[1]:.2f}) → 벽에서 떨어진 ({s[0]:.2f}, {s[1]:.2f})"); self.ac.send_goal_async(q).add_done_callback(lambda f: self._sent(f.result(), n))
+
+            def _sent(self, h, n):
+                if n != self.n: h.accepted and h.cancel_goal_async(); return          # 그 사이 목표가 바뀌었다
+                if not h.accepted: self._over(False, n); return
+                self.h = h; h.get_result_async().add_done_callback(lambda f: self._over(f.result().status == GoalStatus.STATUS_SUCCEEDED, n))
+
+            def _over(self, ok, n):
+                if n != self.n or self._target is None: return
+                self.get_logger().info("[NAV2] 도착" if ok else "[NAV2] 못 감 → 다른 곳"); self.h = None; self.asked = None
+                if not self._in_patrol_mode: self._blacklist.append(self._target)          # 간 곳도 다시 고르지 않는다 (더 볼 것이 남았으면 순찰에서 간다)
+                else: self.tried += self._patrol_waypoints; self._patrol_waypoints = []          # 순찰 지점도 같은 곳을 또 고르지 않는다
+                self._target = None
+        M.Go2GlobalPlanner = Nav2Planner
 elif kind == "controller":
     import go2_local_controller as M
 

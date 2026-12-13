@@ -33,7 +33,7 @@ from tf2_msgs.msg import TFMessage
 BOX = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(",")))
 LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 ap = argparse.ArgumentParser(); ap.add_argument("--min-conf", type=float, default=0.6); ap.add_argument("--min-hits", type=int, default=4); ap.add_argument("--merge", type=float, default=2.0)
-ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--map-hz", type=float, default=1.0); ap.add_argument("--stuck", type=float, default=10.0); ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지"); ap.add_argument("--slam-on", action="store_true", help="robot1 위치를 SLAM 의 map → robot1/odom 으로 고쳐 쓴다"); A, ros = ap.parse_known_args()
+ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--explore-nav2", action="store_true", help="탐색 이동도 Nav2 (run.py --explore nav2)"); ap.add_argument("--map-hz", type=float, default=1.0); ap.add_argument("--stuck", type=float, default=10.0); ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지"); ap.add_argument("--slam-on", action="store_true", help="robot1 위치를 SLAM 의 map → robot1/odom 으로 고쳐 쓴다"); A, ros = ap.parse_known_args()
 
 
 class Bridge(Node):
@@ -43,7 +43,7 @@ class Bridge(Node):
         self.cmd = self.create_publisher(Twist, "/robot1/cmd_vel", 1); self.en = self.create_publisher(Bool, "/robot1/explore_enable", LATCH); self.cand = self.create_publisher(VictimCandidate, "/victim/candidate", 10)
         self.mapp = self.create_publisher(OccupancyGrid, "/map_web", LATCH); self.uip = self.create_publisher(OccupancyGrid, "/map_ui", LATCH); self.ui = None; self.planp = self.create_publisher(Path, "/robot1/plan", 2); self.nav = ActionClient(self, NavigateToPose, "/robot1/nav2_navigate", callback_group=cb)
         sub = lambda t, n, f, q=10: self.create_subscription(t, n, f, q, callback_group=cb)  # noqa: E731
-        sub(Twist, "/robot1/cmd_vel_explore", lambda m: self.mode == "explore" and not self.esc and self.cmd.publish(m)); sub(Twist, "/robot1/cmd_vel_nav", lambda m: self.mode == "nav" and not self.esc and self.cmd.publish(m))
+        sub(Twist, "/robot1/cmd_vel_explore", lambda m: self.mode == "explore" and not self.esc and self.cmd.publish(m)); sub(Twist, "/robot1/cmd_vel_nav", lambda m: (self.mode == "nav" or A.explore_nav2 and self.mode == "explore") and not self.esc and self.cmd.publish(m))
         sub(Odometry, "/robot1/odom", self.on_odom1, Q); sub(Bool, "/planner/explore_done", lambda m: setattr(self, "explored", m.data), LATCH)
         sub(Odometry, "/robot2/odom", lambda m: self.trail2.append((time.time(), m.pose.pose.position.x, m.pose.pose.position.y)), Q)
         sub(Path, "/robot2/plan", lambda m: setattr(self, "plan2", [(p.pose.position.x, p.pose.position.y) for p in m.poses]))
@@ -83,7 +83,7 @@ class Bridge(Node):
         if turned > 0.6: self.still = (t, self.still[1], self.yaw); return
         if t - self.still[0] > A.stuck: self.esc = t + 2.5; self.get_logger().warn(f"정찰로봇이 ({self.xy[0]:.1f}, {self.xy[1]:.1f}) 에서 {A.stuck:.0f}초 못 움직임 → 몸 빼기 {self.moves % 4 + 1}")
 
-    def fence(self, m, e=0.4):
+    def fence(self, m, e=1.2 if A.explore_nav2 else 0.4):          # 북쪽 통로는 벽에서 1 m 밖이 울타리라, 여유를 두고 걷는 Nav2 는 지나지 못한다
         """Nav2 · 관제용 지도: 탐색 범위 밖을 벽으로 (먼 벽을 지운 장면이라 건물 밖으로 돌아가는 길이 생긴다). 웹에 보이는 지도는 그대로"""
         i = m.info; a = np.array(m.data, np.int8).reshape(i.height, i.width); X = i.origin.position.x + (np.arange(i.width) + .5) * i.resolution; Y = i.origin.position.y + (np.arange(i.height) + .5) * i.resolution
         a[:, (X < BOX[0] - e) | (X > BOX[1] + e)] = 100; a[(Y < BOX[2] - e) | (Y > BOX[3] + e)] = 100; o = OccupancyGrid(); o.header, o.info = m.header, MapMetaData(**{k: getattr(i, k) for k in ("map_load_time", "resolution", "width", "height", "origin")}); o.data = array.array("b", a.tobytes()); return o
