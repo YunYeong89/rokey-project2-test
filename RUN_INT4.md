@@ -182,7 +182,7 @@ Isaac 녹화는 화면 캡처가 아니라 뷰포트 렌더다: `<run>/rec.ctl` 
 - 창 없이 (`--headless`) 만 시험했다. RViz 는 이 노트북에 없어 시험하지 않았다.
 
 ## 6. 결과와 영상
-결과 표와 고친 문제는 [NIGHT_LOG.md](NIGHT_LOG.md).
+결과 표와 고친 문제는 [12/12 밤](NIGHT_LOG.md), [12/13 밤](int4/NIGHT_LOG_1213.md).
 
 개인 저장소 Release (비공개, 로그인 필요): https://github.com/YunYeong89/rokey-project2-test/releases/tag/int4-night-20261212
 
