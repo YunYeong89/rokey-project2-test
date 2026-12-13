@@ -3,7 +3,7 @@ robot2: 관제 → /robot2/navigate (mission_bridge.py 가 목표 자리를 다�
 map → robot2/odom 은 여기서 고정 변환, map → robot1/odom 은 매퍼가 낸다 (AMCL 없음: odom 이 시뮬레이터 정답 위치)."""
 import os, tempfile, yaml
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, GroupAction, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import AnyLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, SetRemap
@@ -27,6 +27,7 @@ def setup(ctx):
             out.append(Node(package=pkg, executable=exe, name=exe, namespace=ns, output="screen", parameters=[f.name, SIM], remappings=act if exe == "bt_navigator" else vel, respawn=True, respawn_delay=2.0))
         out.append(Node(package="nav2_lifecycle_manager", executable="lifecycle_manager", name="lifecycle_manager_nav", namespace=ns, output="screen", parameters=[{**SIM, "autostart": True, "node_names": names, "attempt_respawn_reconnection": True}]))
     out.append(Node(package="tf2_ros", executable="static_transform_publisher", name="map_to_robot2_odom", arguments=["--frame-id", "map", "--child-frame-id", "robot2/odom"], parameters=[SIM]))
+    if os.environ.get("INT4_NAV_GUARD") == "1": out.append(ExecuteProcess(cmd=["python3", os.path.join(os.path.dirname(C), "nav_guard.py"), "robot1,robot2"], name="nav_guard", output="screen"))          # 켜지다 멈춘 Nav2 를 대신 켠다 (기본은 끔)
     if lc("mission") == "true":
         out += [Node(package="ares_mission", executable="mission_fsm", name="mission_fsm", output="screen", parameters=[lc("config"), {**SIM, "map_topic": "/map_web", "time_limit_s": float(lc("time_limit"))}]),
                 Node(package="ares_mission", executable="robot_task_server", name="robot_task_server", output="screen", parameters=[SIM])]
