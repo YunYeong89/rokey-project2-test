@@ -57,8 +57,8 @@ def stop(_s=None, _f=None):
     print("끝", flush=True); os._exit(0)
 
 
-signal.signal(signal.SIGINT, stop); signal.signal(signal.SIGTERM, stop); (D / "cmd.txt").write_text("\n".join(f"{k}: {v}" for k, v in C.items()) + "\n"); (D / "sim.log").unlink(missing_ok=True)
-if "sim" in C: start("sim")          # 없으면 (--only) 다른 PC 의 시뮬레이터를 쓴다: 노드들은 /clock 이 올 때까지 스스로 기다린다
+signal.signal(signal.SIGINT, stop); signal.signal(signal.SIGTERM, stop); (D / ("cmd_" + "_".join(C) + ".txt" if A.only else "cmd.txt")).write_text("\n".join(f"{k}: {v}" for k, v in C.items()) + "\n")
+if "sim" in C: (D / "sim.log").unlink(missing_ok=True); start("sim")          # 없으면 (--only) 다른 PC 의 시뮬레이터를 쓴다: 노드들은 /clock 이 올 때까지 스스로 기다린다
 while "sim" in C and "[READY]" not in (D / "sim.log").read_text(errors="ignore") and P["sim"].poll() is None: time.sleep(1)
 for n in C:
     if n != "sim": start(n)
