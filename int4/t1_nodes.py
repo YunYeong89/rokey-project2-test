@@ -49,6 +49,8 @@ if kind == "mapper":
             if self.n_drop % 50 == 1: self.get_logger().warn(f"그 시각의 위치가 안 와서 버린 프레임 {self.n_drop} (기다려서 쓴 것 {self.n_wait}, 쓴 것 {self.n_ok})")
             return None
     if SLAM_ON:
+        from nav_msgs.msg import Odometry
+
         class _NoTF:            # map → robot1/odom 은 slam_toolbox 만 낸다
             def __init__(self, *a): pass
             def sendTransform(self, *a): pass
@@ -60,7 +62,14 @@ if kind == "mapper":
             지도를 합치는 일을 따로 노드로 빼지 않은 이유: 깊이 층이 이 노드 안에 있어 여기서 합치는 편이 간단하고 지연이 없다"""
             def __init__(self, *a, **k):
                 super().__init__(*a, **k); self.destroy_publisher(self._map_pub); self._map_pub = self.create_publisher(M.OccupancyGrid, "/map_fused", LATCH); self._obs_pub = self.create_publisher(M.OccupancyGrid, "/map_obstacles", LATCH); self._slam_pub = self.create_publisher(M.OccupancyGrid, "/slam/map", LATCH)
+                self.was2 = M.np.zeros((self._h, self._w), bool); self.create_subscription(Odometry, "/robot2/odom", self.on_odom2, M.qos_profile_sensor_data, callback_group=self._pub_cb_group)
                 self.slam = None; self.create_subscription(M.OccupancyGrid, "/map", self.on_slam, LATCH, callback_group=self._pub_cb_group)
+
+            def on_odom2(self, m):
+                """robot2 가 밟은 자리는 빈칸. 라이다 점에서 robot2 를 지우므로 그 자리가 '모름' 으로 남아 기지가 '몸이 안 들어가는 틈' 이 된다 (map → robot2/odom 은 고정, 0)"""
+                p = m.pose.pose.position; j, i = int((p.x - self._x_min) * self._inv_res), int((p.y - self._y_min) * self._inv_res); r = int(0.6 * self._inv_res)
+                if not (r < i < self._h - r and r < j < self._w - r) or self.was2[i, j] and self.was2[i - r // 2, j] and self.was2[i + r // 2, j] and self.was2[i, j - r // 2] and self.was2[i, j + r // 2]: return
+                self.was2[i - r:i + r + 1, j - r:j + r + 1] = True
 
             def on_slam(self, m):
                 np = M.np; i = m.info; g = np.asarray(m.data, np.int8).reshape(i.height, i.width); out = np.full((self._h, self._w), -1, np.int8); r = self._res
@@ -82,7 +91,7 @@ if kind == "mapper":
                 np = M.np; tall = self._depth_seen & (self._depth_tall_lo >= 1.15); low = self._depth_seen & (self._depth_lo >= 1.15) & ~tall; floor = self._depth_seen & (self._depth_lo <= -0.25) & ~tall & ~low
                 o = np.full((self._h, self._w), -1, np.int8); o[floor] = 0; o[low] = 65; o[tall] = 100; self.obs = o
                 if self.slam is None: return o, 0, int((tall | low).sum())
-                g = self.slam.copy(); g[(g < 0) & floor] = 0; g[low & (g < 90)] = 65; g[tall] = 100; return g, int((self.slam >= 90).sum()), int((tall | low).sum())
+                g = self.slam.copy(); g[(g < 0) & (floor | self.was2)] = 0; g[low & (g < 90)] = 65; g[tall] = 100; return g, int((self.slam >= 90).sum()), int((tall | low).sum())
 
             def _publish_map(self):
                 if self.slam is None: return            # SLAM 지도가 오기 전에는 내지 않는다
@@ -101,7 +110,7 @@ elif kind == "planner":
     class Planner(Pausable, M.Go2GlobalPlanner):
         def __init__(self, *a, **k):
             b = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(","))); k.update(explore_x_bounds=tuple(b[:2]), explore_y_bounds=tuple(b[2:]))
-            super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.big = 0.0; self.shut_t = None; self.cleaned = None; self.ppl = []; self.again_seen = set(); self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
+            super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.big = 0.0; self.shut_t = None; self.cleaned = None; self.ppl = []; self.again_seen = {}; self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
 
         def on_gate(self, on):
             if on:          # 다시 시작: 지금 자리에서 새로 고른다 (쉬는 동안 시간 초과로 목표가 버려지지 않게)
@@ -140,9 +149,6 @@ elif kind == "planner":
         def _extract_patrol_points(self, grid, blocked, ox, oy, res):
             """안 본 빈칸이 많이 남은 곳을 실제 길이 가까운 순으로. 없으면 탐색 끝."""
             np = M.np; i = self._map_msg.info; x0, y0 = round((ox - i.origin.position.x) / res), round((oy - i.origin.position.y) / res); h, w = grid.shape; rx, ry, _ = self._get_robot_pose()
-            for p in self.ppl:          # 두세 번만 본 사람: 그 둘레를 '안 본 곳' 으로 되돌려 한 번 더 보러 간다
-                if p["hits"] < 4 and p["id"] not in self.again_seen:
-                    self.again_seen.add(p["id"]); a, b_ = round((p["map_x"] - i.origin.position.x) / res), round((p["map_y"] - i.origin.position.y) / res); cv2.circle(self.eye.view(np.uint8), (a, b_), int(1.2 / res), 0, -1); self.get_logger().info(f"사람 같은 것 ({p['map_x']:.1f}, {p['map_y']:.1f}) 을 {p['hits']}번만 봄 → 다시 보러")
             eye = self.eye[y0:y0 + h, x0:x0 + w]; yy, xx = np.mgrid[:h, :w]; X, Y = ox + (xx + .5) * res, oy + (yy + .5) * res; b, c = self._x_bounds, self._y_bounds
             inside = (X > b[0]) & (X < b[1]) & (Y > c[0]) & (Y < c[1]); safe = (grid == 0) & ~blocked; reach = np.zeros_like(safe); far = np.full(safe.shape, 1e9, np.float32); q = M.deque(); s = (int((ry - oy) / res), int((rx - ox) / res)); near = np.argwhere(safe[max(0, s[0]-12):s[0]+13, max(0, s[1]-12):s[1]+13])
             for v in near[:400]: v = (v[0] + max(0, s[0]-12), v[1] + max(0, s[1]-12)); reach[v] = True; far[v] = 0; q.append(v)
@@ -151,7 +157,20 @@ elif kind == "planner":
                 for d, e in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                     n, o = u + d, v + e
                     if 0 <= n < h and 0 <= o < w and safe[n, o] and not reach[n, o]: reach[n, o] = True; far[n, o] = far[u, v] + res; q.append((n, o))
-            reach &= inside; left = reach & ~eye; out = []; k = int(2.0 / res)
+            reach &= inside
+            for p in self.ppl:          # 두세 번만 본 사람은 안 본 곳보다 먼저 다시 보러 간다: 2.3 m 쯤 떨어져, 걸어가는 쪽에 사람이 있고 벽에 안 가리는 자리로 (사람마다 두 번까지. 기록에서 YOLO 가 가장 잘 찾은 거리가 2 ~ 3 m). 전에는 그 둘레를 '안 본 곳' 으로 되돌리기만 해서, 멀리서 스쳐 보면 다시 본 것이 되어 빠졌다
+                V = self.again_seen.setdefault(p["id"], []); k_ = len(V); a, b_ = p["map_x"], p["map_y"]
+                if p["hits"] >= 4 or k_ >= 2 or not (b[0] - 0.4 < a < b[1] + 0.8 and c[0] - 0.3 < b_ < c[1] + 0.8): continue
+                d = np.hypot(X - a, Y - b_); other = np.ones(d.shape, bool) if not V else np.cos(np.arctan2(Y - b_, X - a) - V[0]) < 0.26      # 두 번째는 다른 쪽 (75도 넘게) 에서: 휠체어 같은 것에 가려 있었을 수 있다
+                go = np.hypot(X - rx, Y - ry); face = ((X - rx) * (a - X) + (Y - ry) * (b_ - Y)) / np.maximum(go * d, 1e-3)      # 1 = 가는 방향 그대로 사람이 보인다
+                d = np.where(reach & other & (d > 1.5) & (d < 3.2) & (go >= 1.5), np.abs(d - 2.3) + 1.0 - face, 99.0)
+                for _ in range(60):
+                    n, o = np.unravel_index(d.argmin(), d.shape)
+                    if d[n, o] > 90: break
+                    L = np.linspace(0, 1, 60)[:-12]; v, u = ((Y[n, o] + (b_ - Y[n, o]) * L - oy) / res).astype(int).clip(0, h - 1), ((X[n, o] + (a - X[n, o]) * L - ox) / res).astype(int).clip(0, w - 1)
+                    if not (grid[v, u] >= 90).any(): V.append(float(np.arctan2(Y[n, o] - b_, X[n, o] - a))); self.get_logger().info(f"사람 같은 것 ({a:.1f}, {b_:.1f}) 을 {p['hits']}번만 봄 → 먼저 다시 보러 ({X[n, o]:.1f}, {Y[n, o]:.1f}), {k_ + 1}번째"); return [(float(X[n, o]), float(Y[n, o]))]
+                    d[np.hypot(X - X[n, o], Y - Y[n, o]) < 0.3] = 99.0
+            left = reach & ~eye; out = []; k = int(2.0 / res)
             for _ in range(30):
                 if left.sum() * res * res < 1.0: break
                 d = np.where(left, far, 1e9); n, o = np.unravel_index(d.argmin(), d.shape); px, py = X[n, o], Y[n, o]; area = left[max(0, n-k):n+k, max(0, o-k):o+k].sum() * res * res
