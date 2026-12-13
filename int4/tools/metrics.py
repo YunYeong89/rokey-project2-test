@@ -61,7 +61,7 @@ def analyse(run, ppl, fov):
                 p = pose(t); cx, cy = p[2] + .32 * math.cos(p[4]), p[3] + .32 * math.sin(p[4])
                 for e in (g["a"], g["c"], g["a"] + g["u"]):
                     th = math.atan2(e[1] - cy, e[0] - cx) - p[4]; th = math.atan2(math.sin(th), math.cos(th))
-                    if abs(th) < 1.2 and x0 - 12 <= 160 - f * math.tan(th) <= x1 + 12: c.append(t); break
+                    if abs(th) < 1.2 and math.dist(e, (cx, cy)) < 7 and R.los((cx, cy), e) and x0 - 12 <= 160 - f * math.tan(th) <= x1 + 12: c.append(t); break
         return min(c) if c else None
     K = T[(T[:, 1] >= t0) & (T[:, 1] <= t1)]; V = []; PP = []
     for n, g in enumerate(P):
