@@ -28,7 +28,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data as Q
 from sensor_msgs.msg import Image
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Float32MultiArray, String
 from tf2_msgs.msg import TFMessage
 
 BOX = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(",")))
@@ -40,15 +40,15 @@ ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 �
 class Bridge(Node):
     def __init__(self):
         super().__init__("mission_bridge"); cb = ReentrantCallbackGroup(); self.lock = threading.Lock()
-        self.mode = "stop"; self.me = None; self.xy = None; self.explored = False; self.state = ""; self.sent = []; self.seen = {}; self.photo = None; self.map = None; self.zero = 0; self.trail2 = deque(maxlen=400); self.grid = None; self.plan2 = []; self.esc = 0.0; self.esc_v = (0.0, 0.0); self.raw = None; self.moves = 0; self.still = None; self.yaw = 0.0
+        self.mode = "stop"; self.turn = None; self.me = None; self.xy = None; self.explored = False; self.state = ""; self.sent = []; self.seen = {}; self.photo = None; self.map = None; self.zero = 0; self.trail2 = deque(maxlen=400); self.grid = None; self.plan2 = []; self.esc = 0.0; self.esc_v = (0.0, 0.0); self.raw = None; self.moves = 0; self.still = None; self.yaw = 0.0
         self.cmd = self.create_publisher(Twist, "/robot1/cmd_vel", 1); self.en = self.create_publisher(Bool, "/robot1/explore_enable", LATCH); self.cand = self.create_publisher(VictimCandidate, "/victim/candidate", 10)
         self.mapp = self.create_publisher(OccupancyGrid, "/map_web", LATCH); self.uip = self.create_publisher(OccupancyGrid, "/map_ui", LATCH); self.ui = None; self.planp = self.create_publisher(Path, "/robot1/plan", 2); self.nav = ActionClient(self, NavigateToPose, "/robot1/nav2_navigate", callback_group=cb)
         sub = lambda t, n, f, q=10: self.create_subscription(t, n, f, q, callback_group=cb)  # noqa: E731
-        sub(Twist, "/robot1/cmd_vel_explore", lambda m: self.mode == "explore" and not self.esc and self.cmd.publish(m)); sub(Twist, "/robot1/cmd_vel_nav", lambda m: self.mode == "nav" and not self.esc and self.cmd.publish(m))
+        sub(Twist, "/robot1/cmd_vel_explore", lambda m: self.mode == "explore" and not self.esc and not self.turn and self.cmd.publish(m)); self.looks = 0; sub(Float32MultiArray, "/robot1/look_side", self.on_side); sub(Twist, "/robot1/cmd_vel_nav", lambda m: self.mode == "nav" and not self.esc and self.cmd.publish(m))
         sub(Odometry, "/robot1/odom", self.on_odom1, Q); sub(Bool, "/planner/explore_done", lambda m: setattr(self, "explored", m.data), LATCH)
         sub(Odometry, "/robot2/odom", lambda m: self.trail2.append((time.time(), m.pose.pose.position.x, m.pose.pose.position.y)), Q)
         sub(Path, "/robot2/plan", lambda m: setattr(self, "plan2", [(p.pose.position.x, p.pose.position.y) for p in m.poses]))
-        sub(String, "/mission/state", self.on_state); sub(String, "/detected_people", self.on_people, LATCH); sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
+        sub(String, "/mission/state", self.on_state); sub(String, "/detected_people", self.on_people, LATCH); self.photo_h = None; sub(String, "/detected_people_head", self.on_people, LATCH); sub(Image, "/robot1/head/image_annotated", lambda m: setattr(self, "photo_h", m), 1); sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
         sub(OccupancyGrid, "/map", lambda m: setattr(self, "map", m), LATCH); sub(Path, "/explorer_path", lambda m: self.mode == "explore" and self.planp.publish(m), LATCH)
         self.T = (0.0, 0.0, 0.0)
         if A.slam_on: sub(TFMessage, "/tf", self.on_tf, 50)
@@ -64,7 +64,22 @@ class Bridge(Node):
     def tick(self):
         if self.mode == "stop" and self.zero < 10: self.zero += 1; self.cmd.publish(Twist())       # 멈춘 뒤 1 초 동안 0 을 확실히
 
-        if self.mode != "stop" and self.xy: self.unstick()
+        if self.turn: self.look_side()
+        elif self.mode != "stop" and self.xy: self.unstick()
+
+    def on_side(self, m):
+        if self.mode == "explore" and not self.esc and not self.turn: t = self.get_clock().now().nanoseconds / 1e9; self.turn = [list(m.data), t + 3.0 * len(m.data) + 0.5, None]; self.looks += 1
+
+    def look_side(self):
+        """--side turn: 그 자리에 서서 옆을 차례로 본다 (방향마다 0.5초 머무름). 끝나면 탐색을 이어 간다"""
+        t = self.get_clock().now().nanoseconds / 1e9; Y, end, hold = self.turn
+        if self.mode != "explore" or t > end or not Y: self.turn = None; self.still = None; return
+        e = math.atan2(math.sin(Y[0] - self.yaw), math.cos(Y[0] - self.yaw)); v = Twist()
+        if hold or abs(e) < 0.15:
+            self.turn[2] = hold or t + 0.5
+            if t > self.turn[2]: Y.pop(0); self.turn[2] = None
+        else: v.angular.z = max(-1.2, min(1.2, 2.5 * e))
+        self.cmd.publish(v)
 
     def on_odom1(self, m):
         q = m.pose.pose.orientation; p = m.pose.pose.position; a, b, c = self.T; self.xy = (a + p.x * math.cos(c) - p.y * math.sin(c), b + p.x * math.sin(c) + p.y * math.cos(c)); self.yaw = c + math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
@@ -193,7 +208,7 @@ class Bridge(Node):
             if new > 0:
                 near = any(math.dist((p["map_x"], p["map_y"]), q[1:]) < A.robot_radius for q in self.trail2 if t - q[0] < 4.0)
                 if not near: e["good"] += new
-                if p["confidence"] > e["conf"] or e["photo"] is None: e["conf"], e["photo"] = p["confidence"], self.photo
+                if p["confidence"] > e["conf"] or e["photo"] is None: e["conf"], e["photo"] = p["confidence"], self.photo if p["id"] < 1000 else self.photo_h          # 1001부터는 머리 카메라
 
     def send_people(self):
         if self.state in ("", "IDLE", "INITIALIZING", "DONE", "ERROR", "RETURNING"): return
@@ -202,7 +217,7 @@ class Bridge(Node):
             if not (BOX[0] - 0.4 < x < BOX[1] + 0.8 and BOX[2] - 0.3 < y < BOX[3] + 0.8): continue          # 건물 밖 (깊이가 사람을 지나 벽 너머로 잡힌 것)
             if e["good"] < 3 or (e["good"] < A.min_hits and (c < A.min_conf or time.time() - e["t"] < 2.5)) or any(pid == i or math.dist((x, y), q) < A.merge for i, q in self.sent): continue
             m = VictimCandidate(); m.id = int(pid); m.pose.header.frame_id = "map"; m.pose.header.stamp = self.get_clock().now().to_msg(); m.pose.pose.position.x = x; m.pose.pose.position.y = y; m.pose.pose.orientation.w = 1.0
-            m.confidence = float(c); m.source = "rgb+depth"; ph = e["photo"]
+            m.confidence = float(c); m.source = "rgb+depth" if pid < 1000 else "head rgb"; ph = e["photo"]
             if ph is not None:
                 ok, j = cv2.imencode(".jpg", np.frombuffer(ph.data, np.uint8).reshape(ph.height, ph.width, 3), [cv2.IMWRITE_JPEG_QUALITY, 80]); m.snapshot.format = "jpeg"; m.snapshot.data = j.tobytes()
             self.sent.append((pid, (x, y))); self.cand.publish(m); self.get_logger().info(f"후보 {pid} ({x:.2f}, {y:.2f}) 신뢰도 {c:.2f} 본 횟수 {p['hits']}")

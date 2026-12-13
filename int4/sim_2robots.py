@@ -19,7 +19,7 @@ ap.add_argument("--people-solid", choices=("on", "off"), default="on", help="사
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
 ap.add_argument("--lidar1", choices=("rtx", "ray"), default="ray", help="robot1 라이다: rtx (test1 원래 값) 또는 ray (기본, 광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
-ap.add_argument("--state-topics", action="store_true", help="odom 오차 시험용: /robot1/joint_states, /robot1/imu (200 Hz), /robot1/ground_truth (50 Hz) 도 낸다 (기본 끔)"); ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
+ap.add_argument("--state-topics", action="store_true", help="odom 오차 시험용: /robot1/joint_states, /robot1/imu (200 Hz), /robot1/ground_truth (50 Hz) 도 낸다 (기본 끔)"); ap.add_argument("--cam-fov", type=float, default=0.0, help="robot1 앞 카메라 가로 시야각 [도]. 0 = 원래 값 (87도)"); ap.add_argument("--head-every", type=int, default=12, help="머리 카메라: 화면 몇 장에 한 번 찍나 (50장 = 시뮬 1초)"); ap.add_argument("--head-renders", type=int, default=3, help="한 번 찍을 때 그리는 장수"); ap.add_argument("--head-res", default="320x240"); ap.add_argument("--head-cam", action="store_true", help="robot1 머리 위의 돌아가는 카메라 (RGB 320x240, 초당 4장, 기본 끔). 좌우로 훑다가 /robot1/head/look 이 오면 그쪽을 본다"); ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
 ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선 라이다 /robot1/scan_ray (720줄, 10 Hz). 화면 갱신이 밀려도 빠지는 구간이 없다")
 A = ap.parse_args()
@@ -147,6 +147,39 @@ def graph(cam, lidars):
     for ns, path in lidars.items():
         add("Scan_" + ns, "ROS2RtxLidarHelper", renderProductPath=path, topicName=f"/{ns}/scan", type="laser_scan", frameId=f"{ns}/lidar", resetSimulationTimeOnStop=True, useSystemTime=False)
     og.Controller.edit({"graph_path": "/Int4", "evaluator_name": "execution"}, {K.CREATE_NODES: nodes, K.SET_VALUES: vals, K.CONNECT: con})
+
+
+class HeadCam:
+    """가상 짐벌 (qownsdud_home 의 poc_visual_hospital_fire.py 방식 참고): 로봇에 붙이지 않은 카메라를 프레임마다 robot1 위로 옮긴다. 몸이 흔들려도 화면은 수평이고, 무게 · 충돌이 없어 걷기에 영향이 없다"""
+    EVERY = A.head_every; W, H = map(int, A.head_res.split("x"))
+
+    def __init__(self, stage, r):
+        from pxr import UsdGeom
+        self.r = r; c = UsdGeom.Camera.Define(stage, "/World/HeadCam"); c.CreateFocalLengthAttr(11.0); c.CreateHorizontalApertureAttr(20.955); c.CreateVerticalApertureAttr(15.716); c.CreateClippingRangeAttr(Gf.Vec2f(0.05, 50.0)); self.op = c.AddTransformOp()
+        self.rp = rep.create.render_product("/World/HeadCam", (self.W, self.H)); self.an = rep.AnnotatorRegistry.get_annotator("rgb"); self.an.attach([self.rp]); self.pan = 0.0; self.look = None; self.at = None; self.k = 0; self.sent = 0; self.f = open(Path(A.trace).with_name("head.csv"), "w", buffering=1) if A.trace else None; self.f and self.f.write("t,yaw\n")
+
+    def start(self, ros):
+        from geometry_msgs.msg import PointStamped, PoseStamped
+        from sensor_msgs.msg import Image
+        self.ros, self.Img, self.PS = ros, Image, PoseStamped; n = ros.n; self.ip = n.create_publisher(Image, "/robot1/head/image_raw", 2); self.pp = n.create_publisher(PoseStamped, "/robot1/head/pose", 10)
+        n.create_subscription(PointStamped, "/robot1/head/look", lambda m: setattr(self, "look", (m.point.x, m.point.y, sim_t())), 2)
+
+    def tick(self, t, dt=0.02):
+        """world.step 뒤에 부른다: (1) 앞에서 그린 그림을 보내고 (2) 다음 프레임의 카메라 자리를 정한다"""
+        j = self.k % self.EVERY; self.k += 1
+        if j == 3 and self.at is not None:
+            d = self.an.get_data()
+            if d is not None and getattr(d, "size", 0) >= self.W * self.H * 4:
+                st, e, R = self.at; m = self.Img(); m.header.stamp = self.ros.stamp(st); m.header.frame_id = "robot1/odom"; m.width, m.height, m.encoding, m.step = self.W, self.H, "rgb8", self.W * 3; m.data = np.ascontiguousarray(np.asarray(d).reshape(self.H, self.W, 4)[:, :, :3]).tobytes()
+                p = self.PS(); p.header = m.header; p.pose.position.x, p.pose.position.y, p.pose.position.z = map(float, e); q = Gf.Matrix3d(*R.T.flatten().tolist()).ExtractRotation().GetQuat(); o = p.pose.orientation; o.w = q.GetReal(); o.x, o.y, o.z = map(float, q.GetImaginary()); self.pp.publish(p); self.ip.publish(m); self.sent += 1
+        if j == A.head_renders: self.rp.hydra_texture.set_updates_enabled(False)
+        if j == self.EVERY - 1: self.rp.hydra_texture.set_updates_enabled(True)          # 찍는 동안 (3장) 은 카메라를 세워 둔다: 그림이 한두 장 늦게 나와도 적어 둔 자리와 맞는다
+        r = self.r; tri = 4 * abs((t / 9.0) % 1 - 0.5) - 1; want = math.radians(85) * tri          # 9초에 한 번 왕복
+        if self.look and t - self.look[2] < 1.5: want = math.atan2(self.look[1] - r.pos[1], self.look[0] - r.pos[0]) - r.yaw; want = math.atan2(math.sin(want), math.cos(want))
+        self.pan += float(np.clip(np.clip(want, -1.75, 1.75) - self.pan, -1.85 * dt, 1.85 * dt)); y = r.yaw + self.pan; b = math.radians(-12); self.f and j == 0 and self.f.write(f"{t:.2f},{y:.3f}\n"); f = np.array([math.cos(y) * math.cos(b), math.sin(y) * math.cos(b), math.sin(b)]); e = r.pos + r.R @ np.array([0.21, 0, 0.15]) + [0, 0, 0.12]
+        g = e + f
+        if j not in (1, 2): self.op.Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*map(float, e)), Gf.Vec3d(*map(float, g)), Gf.Vec3d(0, 0, 1)).GetInverse())
+        if j == 0: right = np.array([math.sin(y), -math.cos(y), 0.0]); self.at = (t, e, np.stack([right, np.cross(f, right), f], 1))          # 광학 좌표: X 오른쪽, Y 아래, Z 앞
 
 
 class CamGuard:
@@ -327,7 +360,7 @@ def main():
     cam = world.scene.add(T1.Camera(prim_path=r1.path + "/base/FrontCamera", name="cam1", frequency=15, resolution=(320, 240), translation=np.array([0.32, 0, 0.06]),
                                     orientation=np.array([math.cos(a), 0, math.sin(a), 0], np.float32), annotator_device="cpu"))
     cam.set_clipping_range(0.05, 50.0)
-    for k, v in (("focalLength", 11.0), ("horizontalAperture", 20.955), ("verticalAperture", 15.716)): cam.prim.GetAttribute(k).Set(v)
+    for k, v in (("focalLength", 20.955 / 2 / math.tan(math.radians(A.cam_fov) / 2) if A.cam_fov else 11.0), ("horizontalAperture", 20.955), ("verticalAperture", 15.716)): cam.prim.GetAttribute(k).Set(v)
     L = UsdLux.SphereLight.Define(stage, r1.path + "/base/FrontCamera/Headlight"); L.CreateRadiusAttr(0.08); L.CreateIntensityAttr(15000.0)
     lid = {}
     for r in robots:
@@ -335,13 +368,13 @@ def main():
         _, p = omni.kit.commands.execute("IsaacSensorCreateRtxLidar", path="/Lidar360", parent=r.path + "/base", config="Slamtec_RPLIDAR_S2E", translation=Gf.Vec3d(0, 0, 0.14))
         lid[r.ns] = rep.create.render_product(str(p.GetPath()), resolution=(128, 128), render_vars=["GenericModelOutput", "RtxSensorMetadata"]).path
     world.reset(); graph(cam, lid)
-    guard = CamGuard(stage, cam.prim)
+    guard = CamGuard(stage, cam.prim); head = HeadCam(stage, r1) if A.head_cam else None
     for r in robots: r.ready()
     win2 = SecondWindow(stage) if A.view == "split" and not A.headless else None
     world.add_physics_callback("int4", lambda _dt: [r.physics() for r in robots]); world.play(); world.step(render=True)
     for r in robots: r.read()
     from omni.physx import get_physx_scene_query_interface
-    ros = Ros(robots); A.state_topics and ros.state_topics(); sq = get_physx_scene_query_interface()
+    ros = Ros(robots); head and head.start(ros); A.state_topics and ros.state_topics(); sq = get_physx_scene_query_interface()
     tr = csv.writer(open(A.trace, "w", newline="", buffering=1)) if A.trace else None
     if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
     sweeps = {**({"robot2": Sweep(sq, r2, 360)} if A.lidar2 == "ray" else {}), **({"robot1": Sweep(sq, r1, 720, z=0.47, rmax=30.0 if A.lidar1 == "ray" else 12.0)} if A.slam_scan or A.lidar1 == "ray" else {})}; ray_ms = 0.0
@@ -358,6 +391,7 @@ def main():
             if k % 25 == 0 and t - r.last_fall > 3 and r.R[2, 2] > 0.95: r.trail = (r.trail + [(float(r.pos[0]), float(r.pos[1]), r.yaw)])[-6:]
             if tr and k % 10 == 0: tr.writerow([round(time.time(), 2), round(t, 2), r.ns, *[round(float(x), 3) for x in (*r.pos, r.yaw, r.R[2, 2], *r.cmd, *r.v[:2], r.w[2])], r.falls])
         ros.publish(t)
+        if head: head.tick(t)
         if A.state_topics: ros.publish_state(t)
         c0 = time.perf_counter()
         for ns, sw in sweeps.items():

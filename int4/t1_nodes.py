@@ -13,9 +13,11 @@ import cv2
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "isaacpjt" / "scripts"))
-kind = sys.argv.pop(1); SLAM_ON = "--slam-on" in sys.argv; SLAM_ON and sys.argv.remove("--slam-on"); OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))); OUT.mkdir(parents=True, exist_ok=True)
+kind = sys.argv.pop(1); LOOK = "--look-side" in sys.argv; LOOK and sys.argv.remove("--look-side"); HALF = 40.0
+if "--cam-half" in sys.argv: _k = sys.argv.index("--cam-half"); HALF = float(sys.argv[_k + 1]); del sys.argv[_k:_k + 2]          # 앞 카메라가 본 곳을 칠할 때 쓰는 반쪽 시야각
+SLAM_ON = "--slam-on" in sys.argv; SLAM_ON and sys.argv.remove("--slam-on"); OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))); OUT.mkdir(parents=True, exist_ok=True)
 from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
-from std_msgs.msg import Bool, String  # noqa: E402
+from std_msgs.msg import Bool, Float32MultiArray, String  # noqa: E402
 sys.path.insert(0, str(HERE)); from clean_map import clean  # noqa: E402
 LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
@@ -105,6 +107,27 @@ elif kind == "people":
     if "--imgsz" in sys.argv:           # 원본은 imgsz=416 으로 고정되어 있다
         k = sys.argv.index("--imgsz"); SZ = int(sys.argv[k + 1]); del sys.argv[k:k + 2]
         import ultralytics; _pred = ultralytics.YOLO.predict; ultralytics.YOLO.predict = lambda self, *a, **q: _pred(self, *a, **{**q, "imgsz": SZ})
+    class Person(M.HospitalPersonMapper):
+        """원본 그대로 + YOLO 가 잡은 것을 모두 yolo.csv 에 남긴다 (지나침 지표용). frame = 본 화면, box = 박스, at = 깊이로 구한 지도 위치"""
+        f = None
+
+        def _on_rgb(self, msg):
+            global _log
+            self.t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+            if self.f is None: self.f = open(OUT / "yolo.csv", "w", buffering=1); self.f.write("t,kind,conf,a,b,c,d\n")
+            _log = self._box; super()._on_rgb(msg)
+
+        def _box(self, r):
+            self.f.write(f"{self.t:.2f},frame,,,,,\n")
+            for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist()): self.f.write(f"{self.t:.2f},box,{c:.2f}," + ",".join(f"{v:.0f}" for v in b) + "\n")
+
+        def _register_person(self, px, py, conf):
+            o = super()._register_person(px, py, conf); self.f.write(f"{self.t:.2f},at,{conf:.2f},{px:.2f},{py:.2f},{o[0]},{int(o[1])}\n"); return o
+    _log = None; import ultralytics as _U; _p0 = _U.YOLO.predict
+
+    def _p1(self, *a, **q):
+        r = _p0(self, *a, **q); _log and _log(r[0]); return r
+    _U.YOLO.predict = _p1; M.HospitalPersonMapper = Person
 elif kind == "planner":
     import go2_global_planner as M
 
@@ -113,12 +136,27 @@ elif kind == "planner":
     class Planner(Pausable, M.Go2GlobalPlanner):
         def __init__(self, *a, **k):
             b = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(","))); k.update(explore_x_bounds=tuple(b[:2]), explore_y_bounds=tuple(b[2:]))
-            super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.big = 0.0; self.shut_t = None; self.cleaned = None; self.ppl = []; self.again_seen = {}; self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
+            super().__init__(*a, **k); self._gate(); self.side = None; self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.big = 0.0; self.shut_t = None; self.cleaned = None; self.ppl = []; self.again_seen = {}; self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
+            if LOOK: self.sidep = self.create_publisher(Float32MultiArray, "/robot1/look_side", 2); self.create_timer(0.2, self._side, callback_group=self._plan_cb_group)
 
         def on_gate(self, on):
             if on:          # 다시 시작: 지금 자리에서 새로 고른다 (쉬는 동안 시간 초과로 목표가 버려지지 않게)
                 with self._lock: self._pending_request = None
                 self._target = None; self._dead_end_check_until_sim = 0.0
+
+        def _side(self):
+            """--side turn: 3 m 안에서 벽에 안 가리고 보이는데 앞 카메라가 아직 못 본 바닥이 옆 (45 ~ 135도) 에 넓게 있으면 (문, 갈림길, 가구 사이) 그 방향을 낸다 → mission_bridge 가 멈춰서 몸을 돌린다"""
+            m, p = self._map_msg, self._get_robot_pose()
+            if not self.enabled or m is None or p is None: return
+            self._look(); np = M.np; i = m.info; g = np.asarray(m.data, np.int8).reshape(i.height, i.width); x, y, a = p; now = self._now_sec()
+            if self.side and (now - self.side[0] < 6 or M.math.hypot(x - self.side[1], y - self.side[2]) < 1.2): return
+            D = np.deg2rad(np.arange(45, 136, 3)); r = np.arange(0.4, 3.01, 0.1)[:, None]; out = []; b, c = self._x_bounds, self._y_bounds
+            for s in (1, -1):
+                th = a + s * D; X, Y = x + r * np.cos(th), y + r * np.sin(th); u, v = ((X - i.origin.position.x) / i.resolution).astype(int).clip(0, i.width - 1), ((Y - i.origin.position.y) / i.resolution).astype(int).clip(0, i.height - 1)
+                see = (np.cumsum(g[v, u] >= 90, axis=0) == 0) & (g[v, u] == 0) & ~self.eye[v, u] & (X > b[0]) & (X < b[1]) & (Y > c[0]) & (Y < c[1]); w = see * r * 0.1 * 0.0524; area = float(w.sum())
+                if area > 1.2: k = float((w * D).sum() / area); out.append((area, s * min(k, 1.4)))
+            if not out: return
+            out.sort(reverse=True); self.side = (now, x, y); q = Float32MultiArray(); q.data = [float(a + k) for _, k in out]; self.sidep.publish(q); self.get_logger().info(f"[SIDE] ({x:.1f}, {y:.1f}) 옆에 못 본 곳 " + ", ".join(f"{np.degrees(k):+.0f}도 {s:.1f} m2" for s, k in out))
 
         def _plan_tick(self):
             if not self.enabled: return
@@ -145,7 +183,7 @@ elif kind == "planner":
             if m is None or p is None: return
             i = m.info; g = M.np.asarray(m.data, M.np.int8).reshape(i.height, i.width)
             if self.eye is None: self.eye = M.np.zeros(g.shape, bool)
-            x, y, a = p; th = a + M.np.deg2rad(M.np.linspace(-40, 40, 81)); r = M.np.arange(0.3, 4.5, 0.05)[:, None]
+            x, y, a = p; th = a + M.np.deg2rad(M.np.linspace(-HALF, HALF, int(2 * HALF) + 1)); r = M.np.arange(0.3, 4.5, 0.05)[:, None]
             gx = ((x + r * M.np.cos(th) - i.origin.position.x) / i.resolution).astype(int).clip(0, i.width - 1); gy = ((y + r * M.np.sin(th) - i.origin.position.y) / i.resolution).astype(int).clip(0, i.height - 1)
             open_ = M.np.cumsum(g[gy, gx] >= 90, axis=0) == 0; self.eye[gy[open_], gx[open_]] = True
 
