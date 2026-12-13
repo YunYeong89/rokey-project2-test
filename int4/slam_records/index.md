@@ -21,6 +21,7 @@
 | [E17](E17_random_places/README.md) | 무작위 자리 | 6번, 18명 모두 찾음. 잘못 찾음 5건 (2건은 깊이를 앞 가구에서 읽음) |
 | [E18](E18_repro/README.md) | 새로 받아 실행 | 빈 폴더에서 빌드 · 전체 실행 됨. YOLO 파이썬에 pyyaml 빠진 것을 고침 |
 | [E19](E19_two_sessions/README.md) | PC 두 대처럼 나누기 | 3/3 완료. 카메라 쓰는 노드를 시뮬 PC 에 모으면 1.7 MB/s |
+| E20 | Nav2 로 탐색 (비교) | 채택하지 않음: DWA 가 1.8배 빠름. 기록은 `feature/int4-nav2explore` 브랜치 |
 | [E21](E21_state_topics/README.md) | odom 오차 시험 준비 | 관절 · IMU 200 Hz, 정답 위치를 내는 옵션 (기본 끔), 녹화 1번. 추정기는 안 만듦 |
 | [E22](E22_head_cam/README.md) | 돌아가는 머리 카메라 | RTF 가 0.16 떨어져 속도 시험에서 멈춤 (기준 0.05) |
 | [E23](E23_launch/README.md) | launch 파일 | 한 묶음 223초, 두 묶음 235초 모두 3/3. run.py 와 같은 명령, Ctrl+C 한 번에 다 꺼짐 |

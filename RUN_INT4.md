@@ -25,6 +25,9 @@ ros2 launch ares_bringup control_center.launch.py
 | `slam:=on` | `on` | `off` / `shadow` / `on`. 두 노트북에 같은 값을 준다 |
 | `people:="0.0,0.8,90;5.5,3.2,0,side"` | 시험 배치 3명 | `x,y,방향[,자세]` 를 `;` 로 잇는다 (따옴표 필요). 시뮬 쪽에만 쓰인다 |
 | `yolo:=finetuned` | `base` | 누운 사람에게 필요. 가중치 파일을 따로 받는다 (아래). 입력 크기는 저절로 640 |
+| `side:=fov120` | `off` | robot1 카메라를 120도로 넓게. 옆 사람을 덜 놓친다 ([비교](int4/slam_records/E25_side/README.md)) |
+| `seed:=3` | 없음 | 사람 자리 · 자세와 로봇 출발 자리를 무작위로. 같은 씨앗 = 같은 배치 (`people` 은 무시) |
+| `wall_mode:=one_side` | `both` | 한쪽 벽만 따라가는 탐색. 배치에 따라 빨라지기도 느려지기도 한다 ([비교](int4/slam_records/E26_wall/README.md)) |
 | `headless:=false` | `true` | Isaac 창을 연다 (느려진다: RTF 약 0.45) |
 | `lidar1:=rtx`, `lidar2:=rtx` | `ray` | 라이다 종류 |
 | `time_limit:=600` | `600.0` | 임무 제한 시간 [s] |
@@ -89,6 +92,12 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 | `--yolo finetuned --imgsz 640` | 미세조정 가중치로 사람을 찾는다. 누운 사람에게 필요하다 ([비교](int4/slam_records/E16_people_yolo/README.md)). 파일은 아래처럼 따로 받는다 |
 | `--sim "--people=0.0,0.8,90;5.5,3.2,0,side"` | 네 번째 값은 자세: `stand` (기본), `side` (옆으로 누움), `prone` (엎드림). 누운 사람의 x, y 는 발 자리 |
 | `--only sim,filter,people` | 이 이름들만 띄운다 (PC 를 나눌 때) ([MULTI_PC.md](int4/MULTI_PC.md)) |
+| `--side fov120` / `turn` / `head` | 옆 사람 지나침 줄이기: 120도 카메라 (추천) / 멈춰서 돌아보기 / 머리 카메라 (RTF 0.74, 쓰지 않는다). 기본 `off` ([비교](int4/slam_records/E25_side/README.md)) |
+| `--wall-mode one_side --wall-side left` | 한쪽 벽만 따라가기. 기본 `both` ([비교](int4/slam_records/E26_wall/README.md)) |
+| `--seed 3` | 무작위 배치. 배치를 보기만 하려면 `python3 int4/scenario.py 3` ([10번 결과](int4/slam_records/E27_seeds/README.md)) |
+| `INT4_SUPPLY_ESCAPE=1` | 갇힌 보급로봇을 빼내고 다시 보낸다 (환경 변수, 기본 끔, 켜는 것을 권함) |
+| `INT4_NAV_GUARD=1` | 켜지다 멈춘 Nav2 를 15초 뒤 대신 켠다 (환경 변수, 기본 끔, 켜는 것을 권함) |
+| `INT4_DEPTH_LOG=1` | 사람을 본 화면 · 깊이를 `<log>/depth/` 에 남긴다 (한 주행에 약 10 ~ 30 MB) |
 | `--max-vx 1.0` | robot1 탐색 속도 한도 [m/s] |
 | `--time-limit 600.0` | 임무 제한 시간 [s] (원본 180) |
 | `--sim "--lidar2 rtx"` | robot2 도 RTX 라이다 (RTF 가 0.76 으로 내려간다) |
