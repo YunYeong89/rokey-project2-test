@@ -2,11 +2,14 @@
 
     ~/isaacsim/python.sh int4/tools/gen_val.py <test1 생성기 경로> <나갈 폴더> [장수] [씨앗]
 학습 때: 씨앗 42 (생성기 기본값), 자리 (0.0, 0.8) (5.5, 3.2) (-4.0, -0.5).  여기: 씨앗 20261214, 아래 자리 (학습 자리에서 2 m 넘게)
+환경 변수 EMPTY=1: 사람을 하나도 두지 않고, 학습 자리 3곳과 새 자리 8곳을 본다 (배경을 사람으로 보는지)
 자세 이름은 우리 것으로 바꿔 적는다: 생성기의 side (X 로 90도) = 엎드림 / 바로 누움 → prone, back · prone (Y 로 90도) = 옆으로 누움 → side"""
-import json, runpy, sys
+import json, os, runpy, sys
 from pathlib import Path
 
 SPOTS = ((-7.0, 3.4), (-9.8, -0.8), (-1.6, -1.4), (2.6, -1.2), (6.9, 5.6), (7.6, 0.6), (4.6, 7.4), (2.4, 4.9))
+TRAIN = ((0.0, 0.8), (5.5, 3.2), (-4.0, -0.5)); EMPTY = os.environ.get('EMPTY') == '1'
+if EMPTY: SPOTS = TRAIN * 3 + SPOTS          # 학습 자리와 새 자리가 거의 반반
 src, out, count, seed = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3] if len(sys.argv) > 3 else "300", sys.argv[4] if len(sys.argv) > 4 else "20261214"; root = Path(__file__).resolve().parents[2]; code = src.read_text()
 
 
@@ -17,6 +20,7 @@ def sub(a, b):
 
 sub('PERSON_SPOTS = ((0.0, 0.8), (5.5, 3.2), (-4.0, -0.5))', f'PERSON_SPOTS = {SPOTS}\nMETA = []')
 sub('SCENE_PATH = SCRIPT_DIR.parent / "scenes" / "hospital_fire_disaster.usd"', f'SCENE_PATH = Path({str(root / "isaacpjt/scenes/hospital_fire_disaster.usd")!r})')
+if EMPTY: sub('visible_count = randomizer.choices((1, 2, 3), weights=(0.55, 0.3, 0.15))[0]', 'visible_count = 0')
 sub('                actor["rotate_z"].Set(randomizer.uniform(-180.0, 180.0))\n', '                actor["rotate_z"].Set(randomizer.uniform(-180.0, 180.0)); actor["meta"] = dict(pose={"standing": "stand", "side": "prone"}.get(pose, "side"), dist=math.hypot(x - cam_x, y - cam_y))\n')
 sub('            for _ in range(3):\n                app.update()\n', '            META.append(dict(actors=[a["meta"] if i < visible_count else None for i, a in enumerate(actors)], light=float(camera_light_intensity.Get()), spot=[target_x, target_y], cam=[cam_x, cam_y]))\n            for _ in range(3):\n                app.update()\n')
 conv = '''
