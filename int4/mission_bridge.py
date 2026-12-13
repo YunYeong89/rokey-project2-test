@@ -47,6 +47,7 @@ class Bridge(Node):
         sub(Twist, "/robot1/cmd_vel_explore", lambda m: self.mode == "explore" and not self.esc and not self.turn and self.cmd.publish(m)); self.looks = 0; sub(Float32MultiArray, "/robot1/look_side", self.on_side); sub(Twist, "/robot1/cmd_vel_nav", lambda m: self.mode == "nav" and not self.esc and self.cmd.publish(m))
         sub(Odometry, "/robot1/odom", self.on_odom1, Q); sub(Bool, "/planner/explore_done", lambda m: setattr(self, "explored", m.data), LATCH)
         sub(Odometry, "/robot2/odom", lambda m: self.trail2.append((time.time(), m.pose.pose.position.x, m.pose.pose.position.y)), Q)
+        self.yaw2 = 0.0; self.cmd2 = self.create_publisher(Twist, "/robot2/cmd_vel", 1); sub(Odometry, "/robot2/odom", lambda m: setattr(self, "yaw2", 2 * math.atan2(m.pose.pose.orientation.z, m.pose.pose.orientation.w)), Q)
         sub(Path, "/robot2/plan", lambda m: setattr(self, "plan2", [(p.pose.position.x, p.pose.position.y) for p in m.poses]))
         sub(String, "/mission/state", self.on_state); sub(String, "/detected_people", self.on_people, LATCH); self.photo_h = None; sub(String, "/detected_people_head", self.on_people, LATCH); sub(Image, "/robot1/head/image_annotated", lambda m: setattr(self, "photo_h", m), 1); sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
         sub(OccupancyGrid, "/map", lambda m: setattr(self, "map", m), LATCH); sub(Path, "/explorer_path", lambda m: self.mode == "explore" and self.planp.publish(m), LATCH)
@@ -165,8 +166,21 @@ class Bridge(Node):
                 elif now - at[1] > 8 and math.dist(r, who) < 1.5: near[0] = math.dist(r, who)
             return self.cur2 is me and not h.is_cancel_requested and not near[0]
         ok = self.forward(self.nav2, h, alive)
+        for k in range(3 if os.environ.get("INT4_SUPPLY_ESCAPE") == "1" else 0):          # 벽 모서리나 정찰로봇에 바짝 붙으면 Nav2 는 앞뒤 모두 "충돌 예상" 으로 거부해 스스로 못 나온다 (E27 씨앗 3) → 빼내고 다시 간다
+            if ok or near[0] or not alive() or not self.free2(k): break
+            ok = self.forward(self.nav2, h, alive)
         if near[0] and self.cur2 is me and not h.is_cancel_requested: ok = True; self.get_logger().info(f"보급로봇이 요구조자 {near[0]:.1f} m 앞에서 막힘 → 여기서 전달")
         h.succeed() if ok else h.canceled() if h.is_cancel_requested else h.abort(); return res
+
+    def free2(self, k):
+        """보급로봇이 8초 동안 0.3 m 안에 있었으면 벽 · 정찰로봇 · 범위 밖이 아닌 쪽으로 잠깐 빼낸다 (Nav2 목표가 없는 동안만). 움직였으면 True"""
+        t = time.time(); P = [q for q in self.trail2 if t - q[0] < 8]
+        if not P or self.raw is None or max(math.dist(q[1:], P[-1][1:]) for q in P) > 0.3: return False
+        p = P[-1][1:]; g, res, ox, oy = self.raw; g = g.copy()
+        if self.xy and math.dist(self.xy, p) < 3.0: j, i = int((self.xy[0] - ox) / res), int((self.xy[1] - oy) / res); w = g.astype(np.uint8); m = np.zeros_like(w); cv2.circle(m, (j, i), int(0.45 / res), 1, -1); g[m > 0] = 100
+        vx, vy, d = escape.pick((g, res, ox, oy), p, self.yaw2, BOX, k); self.get_logger().warn(f"보급로봇이 ({p[0]:.1f}, {p[1]:.1f}) 에 갇힘 → 빼내기 {k + 1}: 앞뒤 {vx:+.1f} 옆 {vy:+.1f} m/s, {d:.1f}초"); v = Twist(); v.linear.x, v.linear.y = vx * .6, vy * .6; e = time.time() + d / .6 * 1.2
+        while time.time() < e and rclpy.ok(): self.cmd2.publish(v); time.sleep(0.05)
+        self.cmd2.publish(Twist()); time.sleep(0.5); return d > 0
 
     def fit(self, x, y, need=0.45):
         """(x, y) 둘레 need [m] 가 비어 있지 않으면, 보급로봇이 갈 수 있는 곳 가운데 가장 가까운 넉넉한 자리 (2.5 m 안). 그대로 괜찮으면 None"""
