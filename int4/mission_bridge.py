@@ -17,6 +17,7 @@ from collections import deque
 import cv2, numpy as np, rclpy
 from action_msgs.msg import GoalStatus
 from clean_map import clean
+import escape
 from ares_interfaces.msg import VictimCandidate
 from geometry_msgs.msg import Twist
 from nav2_msgs.action import NavigateToPose
@@ -39,7 +40,7 @@ ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 �
 class Bridge(Node):
     def __init__(self):
         super().__init__("mission_bridge"); cb = ReentrantCallbackGroup(); self.lock = threading.Lock()
-        self.mode = "stop"; self.me = None; self.xy = None; self.explored = False; self.state = ""; self.sent = []; self.seen = {}; self.photo = None; self.map = None; self.zero = 0; self.trail2 = deque(maxlen=400); self.grid = None; self.plan2 = []; self.esc = 0.0; self.moves = 0; self.still = None; self.yaw = 0.0
+        self.mode = "stop"; self.me = None; self.xy = None; self.explored = False; self.state = ""; self.sent = []; self.seen = {}; self.photo = None; self.map = None; self.zero = 0; self.trail2 = deque(maxlen=400); self.grid = None; self.plan2 = []; self.esc = 0.0; self.esc_v = (0.0, 0.0); self.raw = None; self.moves = 0; self.still = None; self.yaw = 0.0
         self.cmd = self.create_publisher(Twist, "/robot1/cmd_vel", 1); self.en = self.create_publisher(Bool, "/robot1/explore_enable", LATCH); self.cand = self.create_publisher(VictimCandidate, "/victim/candidate", 10)
         self.mapp = self.create_publisher(OccupancyGrid, "/map_web", LATCH); self.uip = self.create_publisher(OccupancyGrid, "/map_ui", LATCH); self.ui = None; self.planp = self.create_publisher(Path, "/robot1/plan", 2); self.nav = ActionClient(self, NavigateToPose, "/robot1/nav2_navigate", callback_group=cb)
         sub = lambda t, n, f, q=10: self.create_subscription(t, n, f, q, callback_group=cb)  # noqa: E731
@@ -73,15 +74,22 @@ class Bridge(Node):
             if x.child_frame_id == "robot1/odom" and x.header.frame_id == "map": t, q = x.transform.translation, x.transform.rotation; self.T = (t.x, t.y, 2 * math.atan2(q.z, q.w))
 
     def unstick(self):
-        """이동 중인데 A.stuck 초 동안 0.25 m 안에 머물고 돌지도 못하면 잔해에 걸린 것 → 2.5 초 동안 뒤 · 왼뒤 · 오른뒤 · 앞으로 번갈아 힘껏 뺀다"""
+        """이동 중인데 A.stuck 초 동안 0.25 m 안에 머물고 돌지도 못하면 잔해에 걸린 것 → 최대 2.5 초 동안 뒤 · 왼뒤 · 오른뒤 · 앞으로 번갈아 힘껏 뺀다.
+        벽이나 탐색 범위 밖으로는 빼지 않는다 (escape.py). 범위를 1 m 넘게 벗어나 있으면 막히지 않았어도 안쪽으로 되돌린다"""
         t = self.get_clock().now().nanoseconds / 1e9
         if self.esc:
-            if t < self.esc: v = Twist(); v.linear.x, v.linear.y = ((-0.8, 0.0), (-0.6, 0.6), (-0.6, -0.6), (0.8, 0.0))[self.moves % 4]; self.cmd.publish(v); return
+            if t < self.esc: v = Twist(); v.linear.x, v.linear.y = self.esc_v; self.cmd.publish(v); return
             self.esc = 0.0; self.moves += 1; self.still = None; self.cmd.publish(Twist())
+        out = escape.outside(self.xy, BOX)
+        if out > 1.0: self.leave(t, f"탐색 범위를 {out:.1f} m 벗어남"); return
         if self.still is None or math.dist(self.xy, self.still[1]) > 0.25: self.still = (t, self.xy, self.yaw); return
         turned = abs(math.atan2(math.sin(self.yaw - self.still[2]), math.cos(self.yaw - self.still[2])))
         if turned > 0.6: self.still = (t, self.still[1], self.yaw); return
-        if t - self.still[0] > A.stuck: self.esc = t + 2.5; self.get_logger().warn(f"정찰로봇이 ({self.xy[0]:.1f}, {self.xy[1]:.1f}) 에서 {A.stuck:.0f}초 못 움직임 → 몸 빼기 {self.moves % 4 + 1}")
+        if t - self.still[0] > A.stuck: self.leave(t, f"{A.stuck:.0f}초 못 움직임")
+
+    def leave(self, t, why):
+        g = self.raw; vx, vy, d = escape.pick(g, self.xy, self.yaw, BOX, self.moves); self.esc_v = (vx, vy); self.esc = t + max(d, 0.1)
+        self.get_logger().warn(f"정찰로봇이 ({self.xy[0]:.1f}, {self.xy[1]:.1f}) 에서 {why} → 몸 빼기 {self.moves % 4 + 1}: 앞뒤 {vx:+.1f} 옆 {vy:+.1f} m/s, {d:.1f}초" + ("" if d else " (사방이 막혀 안 움직임)"))
 
     def fence(self, m, e=0.4):
         """Nav2 · 관제용 지도: 탐색 범위 밖을 벽으로 (먼 벽을 지운 장면이라 건물 밖으로 돌아가는 길이 생긴다). 웹에 보이는 지도는 그대로"""
@@ -90,7 +98,7 @@ class Bridge(Node):
 
     def relay_map(self):
         if self.map is not None:
-            m, self.map = clean(self.map), None; self.grid = self.fence(m); self.mapp.publish(self.grid); a = np.array(m.data, np.int8) >= 0; t = time.time()
+            m, self.map = clean(self.map), None; i = m.info; self.raw = (np.array(m.data, np.int8).reshape(i.height, i.width), i.resolution, i.origin.position.x, i.origin.position.y); self.grid = self.fence(m); self.mapp.publish(self.grid); a = np.array(m.data, np.int8) >= 0; t = time.time()
             # 웹용 (/map_ui): 5초에 한 번, 본 넓이가 1 m2 넘게 바뀌었을 때만 (웹이 받을 때마다 이벤트 한 줄을 남긴다). 웹은 map_load_time 이 같으면 같은 지도로 보고 다시 그리지 않는다
             if self.ui is None or (t - self.ui[0] > 5 and (a.size != self.ui[1].size or np.count_nonzero(a != self.ui[1]) * m.info.resolution ** 2 > 1)): self.ui = (t, a); m.info.map_load_time = self.get_clock().now().to_msg(); self.uip.publish(m)
 
