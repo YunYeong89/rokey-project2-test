@@ -109,20 +109,26 @@ elif kind == "people":
         import ultralytics; _pred = ultralytics.YOLO.predict; ultralytics.YOLO.predict = lambda self, *a, **q: _pred(self, *a, **{**q, "imgsz": SZ})
     class Person(M.HospitalPersonMapper):
         """원본 그대로 + YOLO 가 잡은 것을 모두 yolo.csv 에 남긴다 (지나침 지표용). frame = 본 화면, box = 박스, at = 깊이로 구한 지도 위치"""
-        f = None
+        f = None; saved = -9.0
 
         def _on_rgb(self, msg):
             global _log
             self.t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
             if self.f is None: self.f = open(OUT / "yolo.csv", "w", buffering=1); self.f.write("t,kind,conf,a,b,c,d\n")
-            _log = self._box; super()._on_rgb(msg)
+            _log = self._box; self.bx = []; self.at = []; self.tfc = None; D = self._latest_depth; super()._on_rgb(msg)
+            if os.environ.get("INT4_DEPTH_LOG") == "1" and self.bx and D is not None and self.tfc and self.t - self.saved > 0.5:          # 박스가 있을 때 0.5초마다 화면 · 깊이 · 카메라 자세 (tools/depth_fix.py 가 쓴다)
+                np = M.np; self.saved = self.t; (OUT / "depth").mkdir(exist_ok=True); w = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.step)[:, :msg.width * 3].reshape(msg.height, msg.width, 3); w = w[..., ::-1] if msg.encoding == "rgb8" else w; q = self.tfc.transform
+                np.savez_compressed(OUT / "depth" / f"{self.t:08.2f}.npz", depth=np.asarray(D, np.float16), rgb=M.cv2.imencode(".jpg", w)[1], box=np.array(self.bx), at=np.array(self.at), k=np.array(self._cam_info[:4], float), tf=np.array([q.translation.x, q.translation.y, q.translation.z, q.rotation.x, q.rotation.y, q.rotation.z, q.rotation.w]))
+
+        def _lookup_tf_at(self, *a, **k):
+            o = super()._lookup_tf_at(*a, **k); self.tfc = o; return o
 
         def _box(self, r):
             self.f.write(f"{self.t:.2f},frame,,,,,\n")
-            for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist()): self.f.write(f"{self.t:.2f},box,{c:.2f}," + ",".join(f"{v:.0f}" for v in b) + "\n")
+            for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist()): self.bx.append([*b, c]); self.f.write(f"{self.t:.2f},box,{c:.2f}," + ",".join(f"{v:.0f}" for v in b) + "\n")
 
         def _register_person(self, px, py, conf):
-            o = super()._register_person(px, py, conf); self.f.write(f"{self.t:.2f},at,{conf:.2f},{px:.2f},{py:.2f},{o[0]},{int(o[1])}\n"); return o
+            o = super()._register_person(px, py, conf); self.at.append([px, py, conf]); self.f.write(f"{self.t:.2f},at,{conf:.2f},{px:.2f},{py:.2f},{o[0]},{int(o[1])}\n"); return o
     _log = None; import ultralytics as _U; _p0 = _U.YOLO.predict
 
     def _p1(self, *a, **q):
