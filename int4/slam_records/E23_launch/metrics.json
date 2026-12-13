@@ -1,0 +1,1 @@
+{"cmd_compare":{"combos":216,"different":0},"S12_full":{"end":"COMPLETED","found":3,"false":0,"support_ok":3,"sim_seconds":223,"falls":0,"rtf_mean":0.87,"pos_max_m":0.092,"stop_s":6,"left":0},"S12_split":{"end":"COMPLETED","found":3,"false":0,"support_ok":3,"sim_seconds":235,"falls":0,"rtf_mean":0.85,"recorded":true,"pos_max_m":0.168,"stop_s":[1.2,1.6],"left":0}}

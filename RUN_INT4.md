@@ -5,6 +5,33 @@ robot1(정찰)이 스스로 돌아다니며 지도를 만들고 사람을 찾는
 > **위치는 시뮬레이터가 알려 준다.** `/robotN/odom` 은 Isaac 의 정답 위치다. 기본 실행 (`--slam off`) 은 그 위치에 라이다 · 깊이를 찍어 지도를 만든다.
 > `--slam on` 은 slam_toolbox 의 지도와 위치로 다니지만 odom 이 정답이라 쉬운 조건이다. 실제 로봇에 그대로 쓸 수 있다는 뜻은 아니다.
 
+## 빠른 실행 (launch)
+시연과 제출은 이것을 쓴다. 설치와 빌드 (1, 2절) 를 마친 뒤, 저장소 맨 위 폴더에서:
+```bash
+source /opt/ros/jazzy/setup.bash && source install/setup.bash
+export ROS_DOMAIN_ID=77          # 두 노트북이면 같은 값
+
+# 노트북 한 대
+ros2 launch ares_bringup full_mission.launch.py
+
+# 노트북 두 대: GPU 노트북 / 관제 노트북 (어느 쪽을 먼저 켜도 된다)
+ros2 launch ares_bringup robot_sim.launch.py
+ros2 launch ares_bringup control_center.launch.py
+```
+(관제 노트북의) 브라우저에서 `http://localhost:5175` → **출동**. **끄기: `Ctrl+C` 한 번** (시험에서 2 ~ 6초에 모두 꺼졌다, 두 번 누르지 말고 기다린다).
+
+| 인자 | 기본값 | 뜻 |
+|---|---|---|
+| `slam:=on` | `on` | `off` / `shadow` / `on`. 두 노트북에 같은 값을 준다 |
+| `people:="0.0,0.8,90;5.5,3.2,0,side"` | 시험 배치 3명 | `x,y,방향[,자세]` 를 `;` 로 잇는다 (따옴표 필요). 시뮬 쪽에만 쓰인다 |
+| `yolo:=finetuned` | `base` | 누운 사람에게 필요. 가중치 파일을 따로 받는다 (아래). 입력 크기는 저절로 640 |
+| `headless:=false` | `true` | Isaac 창을 연다 (느려진다: RTF 약 0.45) |
+| `lidar1:=rtx`, `lidar2:=rtx` | `ray` | 라이다 종류 |
+| `time_limit:=600` | `600.0` | 임무 제한 시간 [s] |
+| `log_dir:=~/ares_logs/demo1` | `~/ares_logs/int4/launch_날짜_시각` | 노드별 로그 (`sim.log`, `mapper.log` ...) |
+
+`run.py` (3절) 는 **실험 · 녹화 · 요약용**이다. 둘 다 노드 명령을 `int4/stack_cmds.py` 에서 읽으므로 같은 구성이 뜬다. 다른 점: `run.py` 는 `--slam` 기본이 `off`, robot2 라이다 기본이 `rtx` 이고, 10분 안에 4번 죽은 노드는 더 띄우지 않는다. launch 는 2초 뒤에 계속 다시 띄운다.
+
 ## 1. 필요한 것
 Ubuntu 24.04, NVIDIA 그래픽카드 (RTX, 메모리 8 GB 이상. 실행 중 약 5.4 GB 사용), 인터넷 (로봇 · 병원 모델을 NVIDIA 서버에서 받는다).
 
@@ -32,13 +59,13 @@ python3 -m venv ~/yolo_venv
 ## 2. 받기와 빌드 (처음 한 번)
 아래 명령은 모두 **저장소 맨 위 폴더**에서 실행한다. 폴더 이름과 위치는 아무 곳이나 된다.
 ```bash
-git clone -b feature/int4-slam https://github.com/qownsdud/ares.git ares-int4 && cd ares-int4
+git clone -b feature/int4-people https://github.com/qownsdud/ares.git ares-int4 && cd ares-int4
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install
 cd ui_web && npm ci && npm run build && cd ..
 ```
 
-## 3. 실행
+## 3. run.py 로 실행 (실험 · 녹화 · 요약용)
 긴 작업이라 tmux 안에서 한다. 아래 한 줄이 시뮬레이터 · 노드 · 관제 · 웹을 모두 띄우고, 죽은 것이 있으면 다시 띄운다.
 ```bash
 tmux new -s int4
@@ -102,7 +129,9 @@ Isaac 녹화는 화면 캡처가 아니라 뷰포트 렌더다: `<run>/rec.ctl` 
 | `int4/mission_bridge.py` | 관제 ↔ 탐색기 · Nav2 · 탐지를 잇는 어댑터 |
 | `int4/nav.launch.py`, `config/` | 로봇별 Nav2, 관제, rosbridge |
 | `int4/config/mission_int4.yaml` | 원본 `mission.yaml` 의 시험용 사본 (바꾼 줄에 `[int4]`) |
-| `int4/run.py` | 전체 실행 · 감시 |
+| `int4/run.py` | 전체 실행 · 감시 (실험 · 녹화용) |
+| `int4/stack_cmds.py` | 노드별 명령과 인자. `run.py` 와 launch 가 함께 읽는다 |
+| `src/ares_bringup/`, `int4/stack_launch.py`, `int4/group.py` | launch 파일 셋, 그 본체, 묶음째 켜고 끄기 |
 
 ### 토픽
 | 토픽 | 내는 쪽 → 받는 쪽 |

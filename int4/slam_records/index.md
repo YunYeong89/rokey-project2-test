@@ -23,6 +23,7 @@
 | [E19](E19_two_sessions/README.md) | PC 두 대처럼 나누기 | 3/3 완료. 카메라 쓰는 노드를 시뮬 PC 에 모으면 1.7 MB/s |
 | [E21](E21_state_topics/README.md) | odom 오차 시험 준비 | 관절 · IMU 200 Hz, 정답 위치를 내는 옵션 (기본 끔), 녹화 1번. 추정기는 안 만듦 |
 | [E22](E22_head_cam/README.md) | 돌아가는 머리 카메라 | RTF 가 0.16 떨어져 속도 시험에서 멈춤 (기준 0.05) |
+| [E23](E23_launch/README.md) | launch 파일 | 한 묶음 223초, 두 묶음 235초 모두 3/3. run.py 와 같은 명령, Ctrl+C 한 번에 다 꺼짐 |
 | [지도 비교](E00_map_compare/README.md) | 매퍼와 SLAM 지도 | SLAM 벽의 99.9% 가 매퍼 벽과 일치 |
 
 센서 기록과 로그는 `~/ares_logs/int4slam/` 에 있고, 커밋하거나 올리지 않는다.

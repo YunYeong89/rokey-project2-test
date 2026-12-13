@@ -2,6 +2,18 @@
 > **실제 PC 두 대로는 아직 해 보지 않았다.** 한 PC 에서 두 묶음으로 따로 띄워 전체 임무가 되는 것과, PC 사이를 넘을 양을 잰 것까지다.
 > 네트워크 · DDS 설정은 바꾸지 않았다.
 
+## launch 로 켜기
+두 노트북 모두 같은 커밋을 빌드하고, 저장소 맨 위 폴더에서 `source /opt/ros/jazzy/setup.bash && source install/setup.bash && export ROS_DOMAIN_ID=77` 을 한 뒤:
+```bash
+ros2 launch ares_bringup robot_sim.launch.py          # GPU 노트북
+ros2 launch ares_bringup control_center.launch.py     # 관제 노트북. 여기서 http://localhost:5175 → 출동
+```
+- `slam:=`, `time_limit:=` 는 두 노트북에 같은 값을 준다. `people:=`, `yolo:=`, `headless:=`, `lidar1:=` 는 GPU 노트북에만 쓰인다. 인자 표는 [RUN_INT4.md](../RUN_INT4.md).
+- 켤 때 `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION` 을 화면에 보여 주고, `ROS_LOCALHOST_ONLY` 가 켜져 있으면 경고한다 (값은 바꾸지 않는다). 두 노트북의 값이 같은지 본다.
+- 끄기: 두 노트북에서 각각 `Ctrl+C` 한 번.
+
+아래 `run.py --only` 방식은 실험 · 녹화 · 요약용이다. 나누는 구성은 같다.
+
 ## 추천 구성: 카메라를 쓰는 노드는 모두 A 에
 | PC | 띄우는 것 | 필요한 것 |
 |---|---|---|
