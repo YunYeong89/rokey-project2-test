@@ -3,9 +3,9 @@
 /**:
   ros__parameters:
     lookahead: 0.8            # 앞쪽 목표점 거리 [m]. 크면 부드럽고 작으면 경로에 딱 붙음
-    max_vx: 0.8               # 최대 전진 속도 [m/s] (정책 학습 범위 1.0 안쪽)
+    max_vx: 0.45              # 최대 전진 속도 [m/s] (주행 안정성 확보)
     min_vx: 0.15              # 감속 하한 [m/s]
-    max_wz: 1.0               # 최대 회전 속도 [rad/s]
+    max_wz: 0.55              # 최대 회전 속도 [rad/s]
     rotate_in_place_deg: 60.0 # 방향 차이가 이보다 크면 제자리 회전
     k_rotate: 1.5             # 제자리 회전 게인
     goal_tolerance: 0.3       # 도착 판정 [m] (성공 기준)
