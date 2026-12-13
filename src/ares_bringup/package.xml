@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>ares_bringup</name>
+  <version>0.1.0</version>
+  <description>int4 전체 시나리오 launch: robot_sim (GPU 노트북), control_center (관제 노트북), full_mission (한 대). 노드와 명령은 저장소의 int4 폴더에 있다</description>
+  <maintainer email="todo@example.com">int4</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ares_interfaces</exec_depend>
+  <exec_depend>ares_mission</exec_depend>
+  <exec_depend>nav2_bringup</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
+  <exec_depend>rosbridge_server</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
