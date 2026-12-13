@@ -12,8 +12,11 @@
 | [E08](E08_rtabmap/README.md) | slam_toolbox 와 RTAB-Map 비교 | 위치는 둘 다 통과 (0.066 / 0.015 m). 낮은 잔해는 둘 다 거의 못 봄. slam_toolbox 추천 |
 | [E09](E09_rtf_again/README.md) | RTF 다시 재기 | 지난밤 코드도 오늘은 0.72 (지난밤 0.82) → 코드 탓이 아님 |
 | [E10](E10_lidar1_ray/README.md) | robot1 라이다 교체 | 중단. 빈 조각 0~1%, 짧은 시험 RTF 0.90 → 1.00. 전체 주행은 다시 해야 함 |
+| [E11](E11_rtf_after_reboot/README.md) | 재부팅 뒤 RTF | 전체 주행 0.70 → 0.82 (SLAM 켬 0.80). 세 조건 모두 기준 0.75 통과 |
 | [지도 비교](E00_map_compare/README.md) | 매퍼와 SLAM 지도 | SLAM 벽의 99.9% 가 매퍼 벽과 일치 |
 
 센서 기록과 로그는 `~/ares_logs/int4slam/` 에 있고, 커밋하거나 올리지 않는다.
 
 그림과 영상: https://github.com/YunYeong89/rokey-project2-test/releases/tag/int4-slam-20261213
+
+E11 부터 (12/13 밤샘): https://github.com/YunYeong89/rokey-project2-test/releases/tag/int4-night2-20261213

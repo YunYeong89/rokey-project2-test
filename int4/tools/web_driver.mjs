@@ -1,5 +1,5 @@
 // 관제 웹을 화면 없는 크롬으로 열어 [출동] 을 누르고 (그다음은 자동 지원) 화면을 계속 찍는다. 화면이 잠겨 있어도 된다.
-//   node web_driver.mjs <저장폴더> [웹주소] [최대초] [출동 누를지 1/0]
+//   node web_driver.mjs <저장폴더> [웹주소] [최대초] [출동 누를지 1/0]      NOFILM=1: 화면을 찍지 않는다 (RTF 를 잴 때)
 import { spawn } from 'node:child_process'; import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs'
 const [dir, url = 'http://localhost:5175', maxS = '800', go = '1'] = process.argv.slice(2); const fr = dir + '/webframes'; mkdirSync(fr, { recursive: true })
 const ch = spawn('google-chrome', ['--headless=new', '--remote-debugging-port=9334', `--user-data-dir=${process.env.HOME}/.cache/ares_int4_chrome`, '--no-first-run', '--window-size=1600,900', '--lang=ko', url], { stdio: 'ignore' })
@@ -13,7 +13,7 @@ const t0 = Date.now(); const log = (s) => { const l = `${((Date.now() - t0) / 10
 const shot = async (f, o = { format: 'jpeg', quality: 85 }) => { const r = await cdp('Page.captureScreenshot', o); if (r?.data) writeFileSync(f, Buffer.from(r.data, 'base64')) }
 await cdp('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false }); let stop = false
 const quit = async () => { stop = true; await film; log('끝'); ws.close(); ch.kill(); process.exit(0) }
-const film = (async () => { while (!stop) { const a = Date.now(); await shot(`${fr}/${a}.jpg`); await zz(Math.max(0, 250 - (Date.now() - a))) } })(); process.on('SIGINT', quit); process.on('SIGTERM', quit)
+const film = (async () => { while (!stop && !process.env.NOFILM) { const a = Date.now(); await shot(`${fr}/${a}.jpg`); await zz(Math.max(0, 250 - (Date.now() - a))) } })(); process.on('SIGINT', quit); process.on('SIGTERM', quit)
 const click = (txt) => ev(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('${txt}')&&!b.disabled); if(b){b.click();return true} return false})()`)
 let last = '', seen = 0, done = 0
 const started = async () => !/대기 중|준비 안/.test((await ev(`document.body.innerText`) ?? '').slice(0, 400))

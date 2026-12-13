@@ -1,0 +1,5 @@
+{"sim_only_rtf":{"off":0.97,"on":0.92,"old_0d3db07":0.95},
+ "full":{"off":{"rtf_mean":0.82,"rtf_min":0.73,"found":3,"false":0,"support_ok":3,"sim_seconds":225,"falls":0,"stuck":0},
+         "shadow":{"rtf_mean":0.80,"rtf_min":0.68,"found":3,"false":0,"support_ok":3,"sim_seconds":228,"falls":0,"stuck":6,"pos_mean_m":0.035,"pos_max_m":0.094},
+         "old_0d3db07":{"rtf_mean":0.84,"rtf_min":0.73,"found":3,"false":0,"support_ok":3,"sim_seconds":355,"falls":0,"stuck":4}},
+ "cpu_max_clock_mhz_median":{"before_reboot_ray8":4086,"after":4944},"cpu_temp_max_c":{"before":89,"after":102},"cpu_throttle_time_ratio":{"off":0.73,"on":0.88,"old":0.88}}
