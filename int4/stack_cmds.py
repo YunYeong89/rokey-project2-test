@@ -10,8 +10,11 @@ H = Path(__file__).resolve().parent; R = H.parent
 ROBOT_PC = ("sim", "filter", "mapper", "controller", "people", "head"); CONTROL_PC = ("planner", "bridge", "nav", "slam", "web")          # PC 두 대로 나눌 때 (MULTI_PC.md): 카메라를 쓰는 노드는 모두 시뮬 PC 에
 
 
-def build(D, stack="full", sim="--headless", slam="off", yolo="base", imgsz="416", only="", max_vx="1.0", wall_side="left", time_limit="600.0", side="off", wall_mode="both"):
+def build(D, stack="full", sim="--headless", slam="off", yolo="base", imgsz="416", only="", max_vx="1.0", wall_side="left", time_limit="600.0", side="off", wall_mode="both", seed=""):
     E = os.environ; DOM = E.get("ROS_DOMAIN_ID", "77"); ISAAC = E.get("ISAACSIM_DIR", str(Path.home() / "isaacsim"))
+    if str(seed):          # 무작위 배치 (scenario.py). 시뮬 인자에 사람 · 출발 자리를 직접 적었으면 그것이 먼저다
+        from scenario import scenario
+        p, r = scenario(seed); sim += (f" --people='{p}'" if "--people" not in sim else "") + (f" --spawns='{r}'" if "--spawns" not in sim else "")
     if "--lidar1" not in sim: sim += " --lidar1 ray"          # robot1 라이다 기본값 (E13). 원래 RTX 라이다로 돌리려면 --sim "--lidar1 rtx ..."
     if side == "fov120": sim += " --cam-fov 120"          # 옆 사람 지나침 줄이기 (E25): off = 지금 그대로, turn = 멈춰서 몸을 돌려 봄, head = 머리 카메라, fov120 = 앞 카메라를 넓게
     if side == "head": sim += " --head-cam --head-every 16 --head-renders 1"

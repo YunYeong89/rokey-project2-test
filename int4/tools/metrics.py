@@ -25,12 +25,12 @@ def dist(g, q):
 
 
 def make_ref(runs):
-    W = F = None
+    W = F = O = None
     for r in runs:
-        z = np.load(Path(r) / "mapper.npz"); g = z["g"]; W = (g >= 90).astype(int) + (0 if W is None else W); F = ((g >= 0) & (g < 90)).astype(int) + (0 if F is None else F); ox, oy, res = float(z["ox"]), float(z["oy"]), float(z["res"])
+        z = np.load(Path(r) / "mapper.npz"); g = z["g"]; W = (g >= 90).astype(int) + (0 if W is None else W); F = ((g >= 0) & (g < 90)).astype(int) + (0 if F is None else F); O = ((g > 0) & (g < 90)).astype(int) + (0 if O is None else O); ox, oy, res = float(z["ox"]), float(z["oy"]), float(z["res"])
     wall = (W > F) & (W >= 2); free = (F >= W) & (F >= 2); known = wall | free; d = cv2.distanceTransform(free.astype(np.uint8), cv2.DIST_L2, 5) * res; yy, xx = np.mgrid[:W.shape[0], :W.shape[1]]; X, Y = ox + (xx + .5) * res, oy + (yy + .5) * res
     ok = (d > 0.3) & (X > BOX[0]) & (X < BOX[1]) & (Y > BOX[2]) & (Y < BOX[3]); _, L = cv2.connectedComponents(ok.astype(np.uint8), connectivity=4); area = L == L[int((1.25 - oy) / res), int((3.4 - ox) / res)]
-    np.savez_compressed(REF, wall=wall, area=area, known=known, ox=ox, oy=oy, res=res, runs=[Path(r).name for r in runs]); print(f"기준 면적 {area.sum() * res * res:.1f} m2 ({area.sum()} 칸), 주행 {len(runs)}개 → {REF}")
+    np.savez_compressed(REF, wall=wall, area=area, known=known, low=O * 2 > W + F, ox=ox, oy=oy, res=res, runs=[Path(r).name for r in runs]); print(f"기준 면적 {area.sum() * res * res:.1f} m2 ({area.sum()} 칸), 주행 {len(runs)}개 → {REF}")
 
 
 class Ref:
