@@ -1,0 +1,1944 @@
+{
+ "old_runs_confirm_based": [
+  {
+   "run": "S3_rayA",
+   "mission_s": 195,
+   "entries": 7,
+   "passed": 1,
+   "new": 2,
+   "passed_new": 1,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.997,
+   "cam_cov": 0.996,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 75,
+   "cam_t90": 106,
+   "robots_min_dist": 0.9,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 2.9,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 144.6,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 1
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 4.7,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S4_onA",
+   "mission_s": 219,
+   "entries": 11,
+   "passed": 0,
+   "new": 1,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.997,
+   "cam_cov": 0.995,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 75,
+   "cam_t90": 108,
+   "robots_min_dist": 0.88,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 2.2,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 5,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 84.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 20.2,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S4_onA_film",
+   "mission_s": 215,
+   "entries": 7,
+   "passed": 0,
+   "new": 3,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.996,
+   "cam_cov": 0.994,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 86,
+   "cam_t90": 126,
+   "robots_min_dist": 0.83,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 1.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 101.2,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 24.3,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S9_dwa_1",
+   "mission_s": 160,
+   "entries": 7,
+   "passed": 1,
+   "new": 2,
+   "passed_new": 1,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.997,
+   "cam_cov": 0.997,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 59,
+   "cam_t90": 79,
+   "robots_min_dist": 2.23,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 1.6,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 106.9,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 1
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 4.7,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S9_dwa_2",
+   "mission_s": 227,
+   "entries": 6,
+   "passed": 1,
+   "new": 2,
+   "passed_new": 1,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.996,
+   "cam_cov": 0.994,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 76,
+   "cam_t90": 98,
+   "robots_min_dist": 0.73,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 1.0,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 131.6,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 1
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 20.2,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S9_nav2_4",
+   "mission_s": 404,
+   "entries": 12,
+   "passed": 0,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.997,
+   "cam_cov": 1.0,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 135,
+   "cam_t90": 201,
+   "robots_min_dist": 0.93,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 1.1,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 143.6,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 6,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 28.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S9_nav2_5",
+   "mission_s": 289,
+   "entries": 8,
+   "passed": 0,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.997,
+   "cam_cov": 0.994,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 110,
+   "cam_t90": 170,
+   "robots_min_dist": 1.85,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 3.1,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 117.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 4,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 34.7,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S8_split",
+   "mission_s": 284,
+   "entries": 12,
+   "passed": 0,
+   "new": 1,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.997,
+   "cam_cov": 0.999,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 88,
+   "cam_t90": 123,
+   "robots_min_dist": 0.92,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 1.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 4,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 100.4,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 4,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 20.0,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 4,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S10_state",
+   "mission_s": 196,
+   "entries": 10,
+   "passed": 1,
+   "new": 2,
+   "passed_new": 1,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.997,
+   "cam_cov": 0.994,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 76,
+   "cam_t90": 104,
+   "robots_min_dist": 1.05,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 1.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 4,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 128.4,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 1
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 21.1,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S12_full",
+   "mission_s": 223,
+   "entries": 11,
+   "passed": 0,
+   "new": 1,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.996,
+   "cam_cov": 0.996,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 88,
+   "cam_t90": 127,
+   "robots_min_dist": 0.84,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 1.6,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 5,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 99.8,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 19.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S12_split",
+   "mission_s": 235,
+   "entries": 10,
+   "passed": 0,
+   "new": 2,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.997,
+   "cam_cov": 0.996,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 76,
+   "cam_t90": 111,
+   "robots_min_dist": 0.85,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 1.9,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 5,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 86.9,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 20.7,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S3_rayB",
+   "mission_s": 162,
+   "entries": 3,
+   "passed": 0,
+   "new": 1,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.999,
+   "cam_cov": 0.998,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 57,
+   "cam_t90": 109,
+   "robots_min_dist": 1.64,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 3.7,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 86.1,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 55.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 1,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S4_onB",
+   "mission_s": 247,
+   "entries": 5,
+   "passed": 0,
+   "new": 1,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.994,
+   "cam_cov": 0.995,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 55,
+   "cam_t90": 88,
+   "robots_min_dist": 1.36,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 6.3,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 88.4,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 52.8,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S6_base_A",
+   "mission_s": 178,
+   "entries": 8,
+   "passed": 0,
+   "new": 2,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.994,
+   "cam_cov": 0.991,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 70,
+   "cam_t90": 113,
+   "robots_min_dist": 1.85,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": -6.3,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "side",
+     "confirmed": 79.6,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "prone",
+     "confirmed": 25.4,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S6_finetuned_A",
+   "mission_s": 244,
+   "entries": 17,
+   "passed": 0,
+   "new": 2,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.995,
+   "cam_cov": 0.993,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 62,
+   "cam_t90": 148,
+   "robots_min_dist": 2.25,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": -7.3,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 6,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "side",
+     "confirmed": 63.1,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 5,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "prone",
+     "confirmed": 19.4,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 6,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S6_finetuned_A_film",
+   "mission_s": 323,
+   "entries": 22,
+   "passed": 0,
+   "new": 2,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.996,
+   "cam_cov": 0.996,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 65,
+   "cam_t90": 201,
+   "robots_min_dist": 2.29,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": -6.9,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 8,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "side",
+     "confirmed": 66.3,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 7,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "prone",
+     "confirmed": 19.6,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 7,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S6_bag_A",
+   "mission_s": 185,
+   "entries": 6,
+   "passed": 0,
+   "new": 1,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.995,
+   "cam_cov": 0.977,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 79,
+   "cam_t90": 109,
+   "robots_min_dist": 0.65,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": -6.9,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "side",
+     "confirmed": 91.4,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "prone",
+     "confirmed": 19.2,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S6_base_B",
+   "mission_s": 373,
+   "entries": 5,
+   "passed": 0,
+   "new": 2,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.996,
+   "cam_cov": 0.991,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 45,
+   "cam_t90": 77,
+   "robots_min_dist": 0.93,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 43.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 0,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "side",
+     "confirmed": 24.0,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "prone",
+     "confirmed": 77.6,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S6_base_B2",
+   "mission_s": 184,
+   "entries": 4,
+   "passed": 1,
+   "new": 2,
+   "passed_new": 1,
+   "found": 2,
+   "people": 3,
+   "map_cov": 0.996,
+   "cam_cov": 0.981,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 50,
+   "cam_t90": 94,
+   "robots_min_dist": 1.04,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 3.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 0,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "side",
+     "confirmed": null,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 1,
+     "passed": 1
+    },
+    {
+     "person": 3,
+     "pose": "prone",
+     "confirmed": 28.9,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S6_finetuned_B",
+   "mission_s": 203,
+   "entries": 4,
+   "passed": 0,
+   "new": 2,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.994,
+   "cam_cov": 0.978,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 39,
+   "cam_t90": 88,
+   "robots_min_dist": 0.93,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 4.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 0,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "side",
+     "confirmed": 63.7,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "prone",
+     "confirmed": 29.2,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S6_finetuned_B2",
+   "mission_s": 225,
+   "entries": 4,
+   "passed": 0,
+   "new": 2,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.996,
+   "cam_cov": 0.995,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 123,
+   "cam_t90": 167,
+   "robots_min_dist": 0.93,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 4.0,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 0,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "side",
+     "confirmed": 140.9,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "prone",
+     "confirmed": 28.1,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S6_bag_B",
+   "mission_s": 231,
+   "entries": 3,
+   "passed": 0,
+   "new": 2,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.995,
+   "cam_cov": 0.992,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 67,
+   "cam_t90": 155,
+   "robots_min_dist": 0.97,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 69.3,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 0,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "side",
+     "confirmed": 26.3,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "prone",
+     "confirmed": 96.9,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "R_seed1",
+   "mission_s": 258,
+   "entries": 7,
+   "passed": 0,
+   "new": 1,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.996,
+   "cam_cov": 1.0,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 70,
+   "cam_t90": 108,
+   "robots_min_dist": 0.9,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 33.4,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 31.3,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 79.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "R_seed2",
+   "mission_s": 252,
+   "entries": 10,
+   "passed": 1,
+   "new": 1,
+   "passed_new": 1,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.996,
+   "cam_cov": 0.997,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 52,
+   "cam_t90": 114,
+   "robots_min_dist": 1.82,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 77.5,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 4,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 30.6,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 4,
+     "passed": 1
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 52.9,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "R_seed3",
+   "mission_s": 361,
+   "entries": 5,
+   "passed": 0,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.995,
+   "cam_cov": 0.996,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 50,
+   "cam_t90": 209,
+   "robots_min_dist": 1.21,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 28.7,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 183.7,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 164.0,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 1,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "R_seed4",
+   "mission_s": 244,
+   "entries": 10,
+   "passed": 1,
+   "new": 1,
+   "passed_new": 1,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.995,
+   "cam_cov": 0.998,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 80,
+   "cam_t90": 138,
+   "robots_min_dist": 1.28,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 5.2,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 96.4,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 4,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 30.0,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 4,
+     "passed": 1
+    }
+   ]
+  },
+  {
+   "run": "R_seed5",
+   "mission_s": 250,
+   "entries": 6,
+   "passed": 0,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.992,
+   "cam_cov": 1.0,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 79,
+   "cam_t90": 128,
+   "robots_min_dist": 0.92,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 28.0,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "side",
+     "confirmed": 104.6,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "prone",
+     "confirmed": 3.9,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "R_seed6",
+   "mission_s": 198,
+   "entries": 12,
+   "passed": 0,
+   "new": 1,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.99,
+   "cam_cov": 0.997,
+   "map_t50": null,
+   "map_t90": null,
+   "cam_t50": 52,
+   "cam_t90": 97,
+   "robots_min_dist": 1.71,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": -9.1,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 7,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "side",
+     "confirmed": 59.6,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 3,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "prone",
+     "confirmed": 61.2,
+     "first_hit": null,
+     "first_angle": null,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  }
+ ],
+ "new_runs_frame_based": [
+  {
+   "run": "S13_C_off",
+   "mission_s": 317,
+   "entries": 12,
+   "passed": 6,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.995,
+   "cam_cov": 1.0,
+   "map_t50": 59,
+   "map_t90": 167,
+   "cam_t50": 64,
+   "cam_t90": 176,
+   "robots_min_dist": 0.97,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 136.2,
+     "first_hit": 136.2,
+     "first_angle": -13,
+     "entries": 3,
+     "passed": 2
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 1.4,
+     "first_hit": 0.9,
+     "first_angle": 20,
+     "entries": 5,
+     "passed": 2
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 33.9,
+     "first_hit": 33.4,
+     "first_angle": 30,
+     "entries": 4,
+     "passed": 2
+    }
+   ]
+  },
+  {
+   "run": "S13_D_off",
+   "mission_s": 228,
+   "entries": 5,
+   "passed": 2,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.989,
+   "cam_cov": 0.992,
+   "map_t50": 22,
+   "map_t90": 116,
+   "cam_t50": 59,
+   "cam_t90": 133,
+   "robots_min_dist": 0.86,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 18.1,
+     "first_hit": 17.6,
+     "first_angle": 26,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 111.8,
+     "first_hit": 111.3,
+     "first_angle": -38,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 88.1,
+     "first_hit": 87.6,
+     "first_angle": -31,
+     "entries": 3,
+     "passed": 2
+    }
+   ]
+  },
+  {
+   "run": "S13_A_off_1",
+   "mission_s": 260,
+   "entries": 10,
+   "passed": 3,
+   "new": 1,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.995,
+   "cam_cov": 0.997,
+   "map_t50": 62,
+   "map_t90": 166,
+   "cam_t50": 94,
+   "cam_t90": 147,
+   "robots_min_dist": 1.0,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": -6.8,
+     "first_hit": 0.0,
+     "first_angle": 11,
+     "entries": 4,
+     "passed": 2
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 124.4,
+     "first_hit": 123.9,
+     "first_angle": 22,
+     "entries": 3,
+     "passed": 1
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 17.3,
+     "first_hit": 16.8,
+     "first_angle": -9,
+     "entries": 3,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S13_A_off_2",
+   "mission_s": 413,
+   "entries": 11,
+   "passed": 4,
+   "new": 1,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.994,
+   "cam_cov": 0.999,
+   "map_t50": 47,
+   "map_t90": 124,
+   "cam_t50": 84,
+   "cam_t90": 115,
+   "robots_min_dist": 1.34,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": -8.8,
+     "first_hit": 0.4,
+     "first_angle": 6,
+     "entries": 4,
+     "passed": 1
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 102.2,
+     "first_hit": 101.7,
+     "first_angle": 31,
+     "entries": 3,
+     "passed": 1
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 18.9,
+     "first_hit": 5.7,
+     "first_angle": 12,
+     "entries": 4,
+     "passed": 2
+    }
+   ]
+  },
+  {
+   "run": "S13_C_turn",
+   "mission_s": 269,
+   "entries": 5,
+   "passed": 1,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.996,
+   "cam_cov": 0.998,
+   "map_t50": 60,
+   "map_t90": 195,
+   "cam_t50": 67,
+   "cam_t90": 190,
+   "robots_min_dist": 0.85,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 132.3,
+     "first_hit": 131.8,
+     "first_angle": -16,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 1.1,
+     "first_hit": 0.6,
+     "first_angle": 27,
+     "entries": 2,
+     "passed": 1
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 36.9,
+     "first_hit": 36.3,
+     "first_angle": 34,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S13_D_turn",
+   "mission_s": 219,
+   "entries": 5,
+   "passed": 1,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.998,
+   "cam_cov": 0.993,
+   "map_t50": 35,
+   "map_t90": 143,
+   "cam_t50": 59,
+   "cam_t90": 111,
+   "robots_min_dist": 0.98,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 112.1,
+     "first_hit": 110.8,
+     "first_angle": 35,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 38.8,
+     "first_hit": 38.3,
+     "first_angle": -33,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 7.4,
+     "first_hit": 6.9,
+     "first_angle": -37,
+     "entries": 2,
+     "passed": 1
+    }
+   ]
+  },
+  {
+   "run": "S13_A_turn_1",
+   "mission_s": 251,
+   "entries": 13,
+   "passed": 5,
+   "new": 1,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.995,
+   "cam_cov": 0.997,
+   "map_t50": 63,
+   "map_t90": 141,
+   "cam_t50": 61,
+   "cam_t90": 109,
+   "robots_min_dist": 1.45,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": -8.6,
+     "first_hit": 0.3,
+     "first_angle": -5,
+     "entries": 5,
+     "passed": 2
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 39.4,
+     "first_hit": 39.0,
+     "first_angle": 25,
+     "entries": 4,
+     "passed": 2
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 2.5,
+     "first_hit": 1.2,
+     "first_angle": -7,
+     "entries": 4,
+     "passed": 1
+    }
+   ]
+  },
+  {
+   "run": "S13_A_turn_2",
+   "mission_s": 254,
+   "entries": 8,
+   "passed": 3,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.991,
+   "cam_cov": 0.996,
+   "map_t50": 54,
+   "map_t90": 136,
+   "cam_t50": 62,
+   "cam_t90": 120,
+   "robots_min_dist": 1.05,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": -7.3,
+     "first_hit": 0.1,
+     "first_angle": 9,
+     "entries": 3,
+     "passed": 2
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 96.5,
+     "first_hit": 96.0,
+     "first_angle": 20,
+     "entries": 3,
+     "passed": 1
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 19.2,
+     "first_hit": 18.3,
+     "first_angle": -28,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S13_C_fov",
+   "mission_s": 237,
+   "entries": 12,
+   "passed": 3,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.992,
+   "cam_cov": 1.0,
+   "map_t50": 24,
+   "map_t90": 127,
+   "cam_t50": 21,
+   "cam_t90": 80,
+   "robots_min_dist": 1.05,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 45.1,
+     "first_hit": 43.8,
+     "first_angle": 55,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 1.2,
+     "first_hit": 0.7,
+     "first_angle": 46,
+     "entries": 5,
+     "passed": 3
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 15.1,
+     "first_hit": 11.6,
+     "first_angle": 63,
+     "entries": 5,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S13_D_fov",
+   "mission_s": 405,
+   "entries": 5,
+   "passed": 1,
+   "new": 1,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.993,
+   "cam_cov": 0.995,
+   "map_t50": 22,
+   "map_t90": 152,
+   "cam_t50": 20,
+   "cam_t90": 114,
+   "robots_min_dist": 0.47,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 21.4,
+     "first_hit": 20.5,
+     "first_angle": 12,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 92.4,
+     "first_hit": 91.9,
+     "first_angle": -46,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 68.3,
+     "first_hit": 67.7,
+     "first_angle": -53,
+     "entries": 2,
+     "passed": 1
+    }
+   ]
+  },
+  {
+   "run": "S13_A_fov120_1",
+   "mission_s": 201,
+   "entries": 9,
+   "passed": 3,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.994,
+   "cam_cov": 0.998,
+   "map_t50": 63,
+   "map_t90": 129,
+   "cam_t50": 58,
+   "cam_t90": 131,
+   "robots_min_dist": 0.97,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": -8.7,
+     "first_hit": 0.5,
+     "first_angle": -15,
+     "entries": 2,
+     "passed": 1
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 33.5,
+     "first_hit": 33.0,
+     "first_angle": 44,
+     "entries": 5,
+     "passed": 2
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 99.1,
+     "first_hit": 97.8,
+     "first_angle": -2,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S13_A_fov120_2",
+   "mission_s": 167,
+   "entries": 7,
+   "passed": 1,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.987,
+   "cam_cov": 0.993,
+   "map_t50": 63,
+   "map_t90": 130,
+   "cam_t50": 59,
+   "cam_t90": 130,
+   "robots_min_dist": 0.94,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": -6.8,
+     "first_hit": 0.1,
+     "first_angle": 11,
+     "entries": 2,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 33.3,
+     "first_hit": 32.9,
+     "first_angle": 48,
+     "entries": 3,
+     "passed": 1
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 35.4,
+     "first_hit": 16.9,
+     "first_angle": -54,
+     "entries": 2,
+     "passed": 0
+    }
+   ]
+  },
+  {
+   "run": "S13_C_head",
+   "mission_s": 314,
+   "entries": 12,
+   "passed": 7,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.995,
+   "cam_cov": 1.0,
+   "map_t50": 69,
+   "map_t90": 183,
+   "cam_t50": 68,
+   "cam_t90": 126,
+   "robots_min_dist": 0.7,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 92.5,
+     "first_hit": 92.1,
+     "first_angle": 11,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 1.5,
+     "first_hit": 1.1,
+     "first_angle": 32,
+     "entries": 6,
+     "passed": 6
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 35.1,
+     "first_hit": 34.7,
+     "first_angle": 35,
+     "entries": 5,
+     "passed": 1
+    }
+   ]
+  },
+  {
+   "run": "S13_D_head",
+   "mission_s": 255,
+   "entries": 3,
+   "passed": 0,
+   "new": 0,
+   "passed_new": 0,
+   "found": 3,
+   "people": 3,
+   "map_cov": 0.997,
+   "cam_cov": 0.998,
+   "map_t50": 14,
+   "map_t90": 159,
+   "cam_t50": 93,
+   "cam_t90": 125,
+   "robots_min_dist": 0.83,
+   "persons": [
+    {
+     "person": 1,
+     "pose": "stand",
+     "confirmed": 126.5,
+     "first_hit": 124.6,
+     "first_angle": 58,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 2,
+     "pose": "stand",
+     "confirmed": 11.3,
+     "first_hit": 10.8,
+     "first_angle": -33,
+     "entries": 1,
+     "passed": 0
+    },
+    {
+     "person": 3,
+     "pose": "stand",
+     "confirmed": 5.9,
+     "first_hit": 5.5,
+     "first_angle": -39,
+     "entries": 1,
+     "passed": 0
+    }
+   ]
+  }
+ ],
+ "rtf_mean": {
+  "off": 0.855,
+  "turn": 0.86,
+  "fov120": 0.858,
+  "head": 0.74
+ }
+}
