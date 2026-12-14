@@ -1,10 +1,10 @@
 #!/bin/bash
-# one.sh <이름> <legacy|scope> <사람> [지켜보는 최대 초(벽시계), 기본 3600] : 임무 제한 시간 없이 전체 임무 1번 (창 없이, 도메인 102). AREA=full = 병원 전체. SCOPE_SET=use_iso=false 처럼 설정을 바꿀 수 있다
+# one.sh <이름> <legacy|scope> <사람> [지켜보는 최대 초(벽시계), 기본 3600] : 임무 제한 시간 없이 전체 임무 1번 (창 없이, 도메인 102). AREA=full = 병원 전체. GUI=" " = Isaac Sim 창을 켬. SCOPE_SET=use_iso=false 처럼 설정을 바꿀 수 있다
 R=$(cd "$(dirname "$0")/../../../.." && pwd); W=~/ares_logs/scope; n=$1; L=$W/$n; export ROS_DOMAIN_ID=102 NOFILM=1 ARES_REC_FPS=4; Z() { python3 -c "import time;time.sleep($1)"; }
 [ "$(df --output=avail -BG ~ | tail -1 | tr -dc 0-9)" -lt 20 ] && { echo "디스크 부족"; exit 1; }
 pgrep -af "isaacsim/kit/python|int4/run.py|sim_2robots.py" | grep -v "bash -c\|pgrep" && { echo "다른 시뮬이 돌고 있음 → 그만둠"; exit 1; }
 rm -rf "$L"; mkdir -p "$L"; echo "$3" > "$L/people.txt"; echo "$2 ${SCOPE_SET}" > "$L/explorer.txt"; git -C "$R" rev-parse HEAD > "$L/commit.txt"
-tmux new-session -d -s scope_run "export ROS_DOMAIN_ID=102 ARES_REC_FPS=4 SCOPE_SET='$SCOPE_SET'; cd $R; exec python3 int4/run.py --log $L --note $L/restarts.md --stack full --explorer $2 --area ${AREA:-part} --slam ${SLAM:-off} --yolo ${YOLO:-recall} --sim '--headless --lidar2 ray --people=$3' > $L/run.out 2>&1"
+tmux new-session -d -s scope_run "export ROS_DOMAIN_ID=102 ARES_REC_FPS=4 SCOPE_SET='$SCOPE_SET'; cd $R; exec python3 int4/run.py --log $L --note $L/restarts.md --stack full --explorer $2 --area ${AREA:-part} --slam ${SLAM:-off} --yolo ${YOLO:-recall} --sim '${GUI:---headless} --lidar2 ray --people=$3' > $L/run.out 2>&1"
 for i in $(seq 240); do [ -f "$L/up" ] && break; Z 1; done; [ -f "$L/up" ] || { echo "켜지 못함"; tmux send-keys -t =scope_run: C-c; exit 1; }
 source /opt/ros/jazzy/setup.bash; source "$R/install/setup.bash"
 python3 "$R/int4/slam_records/E30_scope/scripts/e30_log.py" "$L" > "$L/e30_log.txt" 2>&1 & A=$!; python3 "$R/int4/tools/perf_log.py" --out "$L/perf.csv" > "$L/perf.txt" 2>&1 & P=$!
