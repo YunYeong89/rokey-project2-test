@@ -50,6 +50,26 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 | `--sim "--view robot1\|robot2\|both\|fix:..."` | 녹화 카메라 |
 | `INT4_BOUNDS=-11.5,9.0,-2.2,9.5` | 탐색 범위 x최소,x최대,y최소,y최대 |
 
+### SCOPE 탐색기로 병원 전체 돌기 (`--explorer scope`)
+SCOPE 코드는 저장소에 들어 있다. 지도에서 뼈대 길을 뽑을 때 쓰는 `scikit-image` 만 처음 한 번 설치한다.
+기본 탐색기(`legacy`)만 쓰면 설치하지 않아도 된다.
+```bash
+sudo apt install python3-pip python3-numpy python3-scipy   # 이미 있으면 건너뛴다
+python3 -m pip install --target ~/scope_pylibs --no-deps scikit-image==0.25.2 lazy-loader==0.6
+```
+`~/scope_pylibs` 에만 깔리므로 ROS · Isaac Sim 의 파이썬은 바뀌지 않는다. 다른 폴더에 깔았으면 `SCOPE_PYLIBS` 로 알려 준다.
+```bash
+export ROS_DOMAIN_ID=102   # 자기 PC 에 배정된 번호로
+python3 int4/run.py --log ~/ares_logs/int4/scope1 --stack full --explorer scope --area full \
+    --sim "--headless --lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
+```
+| 인자 | 뜻 |
+|---|---|
+| `--explorer legacy` / `scope` | 원래 탐색기 (기본) / SCOPE |
+| `--area part` / `full` | 지금까지 쓰던 구역 (기본) / 병원 전체 |
+
+`No module named 'skimage'` 오류가 나면 위 설치가 안 된 것이다. 설정값은 `int4/config/scope.yaml` 에 있다.
+
 ### 시험 · 녹화 도구 (`int4/tools/`)
 | 파일 | 하는 일 |
 |---|---|
