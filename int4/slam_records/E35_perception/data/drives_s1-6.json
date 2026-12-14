@@ -1,0 +1,3212 @@
+[
+ {
+  "run": "A_s1",
+  "kind": "A",
+  "done": true,
+  "mission_s": 212,
+  "entries": 8,
+  "passed": 3,
+  "side": 3,
+  "side_passed": 3,
+  "new": 1,
+  "new_passed": 0,
+  "stops": 8,
+  "stop_s": 6.6,
+  "holds": 20,
+  "hold_s": 31.0,
+  "spins": 13,
+  "active_s": 135.8,
+  "found": 3,
+  "people": 3,
+  "wrong": 0,
+  "first_s": 16,
+  "last_s": 74,
+  "err_m": 0.28,
+  "cam": 0.98,
+  "cam_t90": 163,
+  "dist_m": 78.1,
+  "rtf": 0.806,
+  "rtf_min": 0.68,
+  "gpu": 54,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.45
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.23,
+  "visits": [
+   {
+    "person": 1,
+    "t": 57.3,
+    "dur": 16.2,
+    "min_bearing": 35,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 179.1,
+    "dur": 8.8,
+    "min_bearing": 9,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 209.7,
+    "dur": 2.0,
+    "min_bearing": 71,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 2,
+    "t": 73.5,
+    "dur": 21.0,
+    "min_bearing": 0,
+    "known": false,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 176.5,
+    "dur": 3.0,
+    "min_bearing": 38,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 52.3,
+    "dur": 15.2,
+    "min_bearing": 57,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 3,
+    "t": 183.3,
+    "dur": 19.0,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 205.3,
+    "dur": 2.6,
+    "min_bearing": 77,
+    "known": true,
+    "caught": false
+   }
+  ]
+ },
+ {
+  "run": "B1_s1",
+  "kind": "B1",
+  "done": true,
+  "mission_s": 186,
+  "entries": 9,
+  "passed": 0,
+  "side": 2,
+  "side_passed": 0,
+  "new": 1,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.6,
+  "holds": 6,
+  "hold_s": 7.0,
+  "spins": 6,
+  "active_s": 118.2,
+  "found": 3,
+  "people": 3,
+  "wrong": 0,
+  "first_s": 6,
+  "last_s": 62,
+  "err_m": 0.23,
+  "cam": 0.996,
+  "cam_t90": 86,
+  "dist_m": 85.1,
+  "rtf": 0.746,
+  "rtf_min": 0.68,
+  "gpu": 72,
+  "mem_gb": 5.1,
+  "hz": {
+   "right": 1.65,
+   "left": 1.66
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 2.26,
+  "visits": [
+   {
+    "person": 1,
+    "t": 54.6,
+    "dur": 8.0,
+    "min_bearing": 24,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 152.0,
+    "dur": 5.4,
+    "min_bearing": 21,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 181.4,
+    "dur": 4.4,
+    "min_bearing": 38,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 62.0,
+    "dur": 20.2,
+    "min_bearing": 13,
+    "known": false,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 149.0,
+    "dur": 3.2,
+    "min_bearing": 26,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 29.8,
+    "dur": 2.8,
+    "min_bearing": 40,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 35.0,
+    "dur": 22.0,
+    "min_bearing": 69,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 156.4,
+    "dur": 2.4,
+    "min_bearing": 25,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 179.2,
+    "dur": 3.6,
+    "min_bearing": 61,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "D_s1",
+  "kind": "D",
+  "done": true,
+  "mission_s": 179,
+  "entries": 10,
+  "passed": 2,
+  "side": 4,
+  "side_passed": 1,
+  "new": 1,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.8,
+  "holds": 5,
+  "hold_s": 4.2,
+  "spins": 5,
+  "active_s": 117.6,
+  "found": 3,
+  "people": 3,
+  "wrong": 0,
+  "first_s": 17,
+  "last_s": 60,
+  "err_m": 0.58,
+  "cam": 0.999,
+  "cam_t90": 83,
+  "dist_m": 80.7,
+  "rtf": 0.78,
+  "rtf_min": 0.69,
+  "gpu": 53,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.41
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.99,
+  "visits": [
+   {
+    "person": 1,
+    "t": 46.4,
+    "dur": 12.8,
+    "min_bearing": 35,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 146.8,
+    "dur": 6.8,
+    "min_bearing": 11,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 176.6,
+    "dur": 2.2,
+    "min_bearing": 64,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 59.0,
+    "dur": 20.4,
+    "min_bearing": 3,
+    "known": false,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 144.0,
+    "dur": 3.2,
+    "min_bearing": 34,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 3,
+    "t": 43.0,
+    "dur": 4.2,
+    "min_bearing": 60,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 151.0,
+    "dur": 3.8,
+    "min_bearing": 5,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 157.2,
+    "dur": 2.2,
+    "min_bearing": 82,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 3,
+    "t": 165.4,
+    "dur": 3.8,
+    "min_bearing": 15,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 172.4,
+    "dur": 2.6,
+    "min_bearing": 78,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "E_s1",
+  "kind": "E",
+  "done": true,
+  "mission_s": 170,
+  "entries": 9,
+  "passed": 1,
+  "side": 3,
+  "side_passed": 1,
+  "new": 1,
+  "new_passed": 0,
+  "stops": 0,
+  "stop_s": 0,
+  "holds": 8,
+  "hold_s": 9.4,
+  "spins": 8,
+  "active_s": 118.2,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": 16,
+  "last_s": 53,
+  "err_m": 0.07,
+  "cam": 0.997,
+  "cam_t90": 94,
+  "dist_m": 74.8,
+  "rtf": 0.796,
+  "rtf_min": 0.69,
+  "gpu": 54,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.42
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 2.06,
+  "visits": [
+   {
+    "person": 1,
+    "t": 43.5,
+    "dur": 7.8,
+    "min_bearing": 29,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 135.5,
+    "dur": 5.4,
+    "min_bearing": 22,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 167.3,
+    "dur": 3.0,
+    "min_bearing": 51,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 50.9,
+    "dur": 5.4,
+    "min_bearing": 5,
+    "known": false,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 132.5,
+    "dur": 3.2,
+    "min_bearing": 34,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 41.3,
+    "dur": 3.2,
+    "min_bearing": 46,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 140.1,
+    "dur": 6.8,
+    "min_bearing": 26,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 156.5,
+    "dur": 3.8,
+    "min_bearing": 44,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 163.5,
+    "dur": 2.8,
+    "min_bearing": 77,
+    "known": true,
+    "caught": false
+   }
+  ]
+ },
+ {
+  "run": "F_s1",
+  "kind": "F",
+  "done": true,
+  "mission_s": 246,
+  "entries": 10,
+  "passed": 5,
+  "side": 5,
+  "side_passed": 5,
+  "new": 1,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.8,
+  "holds": 10,
+  "hold_s": 14.2,
+  "spins": 10,
+  "active_s": 161.4,
+  "found": 3,
+  "people": 3,
+  "wrong": 0,
+  "first_s": 20,
+  "last_s": 103,
+  "err_m": 0.28,
+  "cam": 0.985,
+  "cam_t90": 139,
+  "dist_m": 85.9,
+  "rtf": 0.799,
+  "rtf_min": 0.7,
+  "gpu": 54,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.44
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.95,
+  "visits": [
+   {
+    "person": 1,
+    "t": 68.9,
+    "dur": 1.0,
+    "min_bearing": 26,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 90.9,
+    "dur": 11.4,
+    "min_bearing": 9,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 210.3,
+    "dur": 8.0,
+    "min_bearing": 69,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 1,
+    "t": 243.7,
+    "dur": 2.0,
+    "min_bearing": 69,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 2,
+    "t": 102.3,
+    "dur": 21.8,
+    "min_bearing": 22,
+    "known": false,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 206.5,
+    "dur": 4.0,
+    "min_bearing": 57,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 3,
+    "t": 41.5,
+    "dur": 8.6,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 67.5,
+    "dur": 24.6,
+    "min_bearing": 89,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 3,
+    "t": 217.7,
+    "dur": 2.2,
+    "min_bearing": 30,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 239.3,
+    "dur": 2.4,
+    "min_bearing": 75,
+    "known": true,
+    "caught": false
+   }
+  ]
+ },
+ {
+  "run": "C2_s1",
+  "kind": "C2",
+  "done": true,
+  "mission_s": 292,
+  "entries": 9,
+  "passed": 0,
+  "side": 3,
+  "side_passed": 0,
+  "new": 1,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 1.2,
+  "holds": 2,
+  "hold_s": 2.2,
+  "spins": 1,
+  "active_s": 181.4,
+  "found": 3,
+  "people": 3,
+  "wrong": 2,
+  "first_s": 7,
+  "last_s": 71,
+  "err_m": 0.59,
+  "cam": 0.994,
+  "cam_t90": 124,
+  "dist_m": 98.4,
+  "rtf": 0.778,
+  "rtf_min": 0.69,
+  "gpu": 67,
+  "mem_gb": 5.1,
+  "hz": {
+   "v_front": 1.1,
+   "v_left": 1.1,
+   "v_right": 1.1
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.61,
+  "visits": [
+   {
+    "person": 1,
+    "t": 48.0,
+    "dur": 23.4,
+    "min_bearing": 44,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 254.6,
+    "dur": 4.2,
+    "min_bearing": 25,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 289.2,
+    "dur": 2.6,
+    "min_bearing": 62,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 69.8,
+    "dur": 50.0,
+    "min_bearing": 4,
+    "known": false,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 188.6,
+    "dur": 6.4,
+    "min_bearing": 26,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 251.6,
+    "dur": 3.2,
+    "min_bearing": 31,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 29.0,
+    "dur": 18.6,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 259.2,
+    "dur": 1.8,
+    "min_bearing": 55,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 285.4,
+    "dur": 2.6,
+    "min_bearing": 76,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "A_s2",
+  "kind": "A",
+  "done": true,
+  "mission_s": 184,
+  "entries": 4,
+  "passed": 1,
+  "side": 2,
+  "side_passed": 1,
+  "new": 1,
+  "new_passed": 1,
+  "stops": 6,
+  "stop_s": 4.4,
+  "holds": 12,
+  "hold_s": 23.6,
+  "spins": 10,
+  "active_s": 113.4,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": 5,
+  "last_s": 51,
+  "err_m": 0.17,
+  "cam": 0.995,
+  "cam_t90": 150,
+  "dist_m": 71.3,
+  "rtf": 0.801,
+  "rtf_min": 0.7,
+  "gpu": 48,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.46
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 3.32,
+  "visits": [
+   {
+    "person": 1,
+    "t": 123.7,
+    "dur": 6.0,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 0.1,
+    "dur": 41.6,
+    "min_bearing": 62,
+    "known": false,
+    "caught": false
+   },
+   {
+    "person": 2,
+    "t": 119.9,
+    "dur": 5.4,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 126.9,
+    "dur": 2.0,
+    "min_bearing": 52,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "B1_s2",
+  "kind": "B1",
+  "done": true,
+  "mission_s": 115,
+  "entries": 4,
+  "passed": 0,
+  "side": 2,
+  "side_passed": 0,
+  "new": 1,
+  "new_passed": 0,
+  "stops": 0,
+  "stop_s": 0,
+  "holds": 5,
+  "hold_s": 6.4,
+  "spins": 5,
+  "active_s": 78.0,
+  "found": 3,
+  "people": 3,
+  "wrong": 0,
+  "first_s": 3,
+  "last_s": 5,
+  "err_m": 0.16,
+  "cam": 0.988,
+  "cam_t90": 83,
+  "dist_m": 59.2,
+  "rtf": 0.747,
+  "rtf_min": 0.64,
+  "gpu": 70,
+  "mem_gb": 5.1,
+  "hz": {
+   "left": 1.67,
+   "right": 1.65
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.89,
+  "visits": [
+   {
+    "person": 1,
+    "t": 55.1,
+    "dur": 6.2,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 0.1,
+    "dur": 24.0,
+    "min_bearing": 81,
+    "known": false,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 51.9,
+    "dur": 4.8,
+    "min_bearing": 31,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 58.5,
+    "dur": 3.0,
+    "min_bearing": 52,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "D_s2",
+  "kind": "D",
+  "done": true,
+  "mission_s": 155,
+  "entries": 5,
+  "passed": 0,
+  "side": 3,
+  "side_passed": 0,
+  "new": 1,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 1.0,
+  "holds": 3,
+  "hold_s": 3.4,
+  "spins": 3,
+  "active_s": 95.2,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": 5,
+  "last_s": 8,
+  "err_m": 0.42,
+  "cam": 0.995,
+  "cam_t90": 124,
+  "dist_m": 70.2,
+  "rtf": 0.784,
+  "rtf_min": 0.7,
+  "gpu": 48,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.49
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 2.75,
+  "visits": [
+   {
+    "person": 1,
+    "t": 82.4,
+    "dur": 21.6,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 0.0,
+    "dur": 30.4,
+    "min_bearing": 67,
+    "known": false,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 61.2,
+    "dur": 2.2,
+    "min_bearing": 50,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 80.6,
+    "dur": 18.6,
+    "min_bearing": 14,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 100.8,
+    "dur": 1.8,
+    "min_bearing": 47,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "E_s2",
+  "kind": "E",
+  "done": true,
+  "mission_s": 172,
+  "entries": 5,
+  "passed": 1,
+  "side": 1,
+  "side_passed": 1,
+  "new": 1,
+  "new_passed": 1,
+  "stops": 1,
+  "stop_s": 0.8,
+  "holds": 5,
+  "hold_s": 6.0,
+  "spins": 5,
+  "active_s": 99.0,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": 4,
+  "last_s": 57,
+  "err_m": 0.19,
+  "cam": 0.996,
+  "cam_t90": 141,
+  "dist_m": 69.4,
+  "rtf": 0.808,
+  "rtf_min": 0.7,
+  "gpu": 51,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.43
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 2.56,
+  "visits": [
+   {
+    "person": 1,
+    "t": 112.4,
+    "dur": 7.6,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 0.2,
+    "dur": 33.4,
+    "min_bearing": 59,
+    "known": false,
+    "caught": false
+   },
+   {
+    "person": 2,
+    "t": 58.4,
+    "dur": 17.4,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 110.8,
+    "dur": 4.0,
+    "min_bearing": 18,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 116.8,
+    "dur": 3.6,
+    "min_bearing": 36,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "F_s2",
+  "kind": "F",
+  "done": true,
+  "mission_s": 233,
+  "entries": 10,
+  "passed": 1,
+  "side": 2,
+  "side_passed": 1,
+  "new": 1,
+  "new_passed": 1,
+  "stops": 1,
+  "stop_s": 0.8,
+  "holds": 7,
+  "hold_s": 7.6,
+  "spins": 7,
+  "active_s": 151.0,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": 5,
+  "last_s": 154,
+  "err_m": 0.25,
+  "cam": 0.995,
+  "cam_t90": 129,
+  "dist_m": 84.6,
+  "rtf": 0.801,
+  "rtf_min": 0.67,
+  "gpu": 51,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.43
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 3.08,
+  "visits": [
+   {
+    "person": 1,
+    "t": 60.3,
+    "dur": 2.6,
+    "min_bearing": 29,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 71.5,
+    "dur": 17.6,
+    "min_bearing": 16,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 147.7,
+    "dur": 23.4,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 223.5,
+    "dur": 9.4,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 0.1,
+    "dur": 75.2,
+    "min_bearing": 81,
+    "known": false,
+    "caught": false
+   },
+   {
+    "person": 2,
+    "t": 154.5,
+    "dur": 21.8,
+    "min_bearing": 21,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 221.1,
+    "dur": 5.6,
+    "min_bearing": 32,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 77.9,
+    "dur": 10.6,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 148.5,
+    "dur": 4.2,
+    "min_bearing": 24,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 229.1,
+    "dur": 3.0,
+    "min_bearing": 55,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "C2_s2",
+  "kind": "C2",
+  "done": true,
+  "mission_s": 600,
+  "entries": 7,
+  "passed": 0,
+  "side": 1,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 1.2,
+  "holds": 2,
+  "hold_s": 2.0,
+  "spins": 1,
+  "active_s": 106.0,
+  "found": 3,
+  "people": 3,
+  "wrong": 6,
+  "first_s": -17,
+  "last_s": 22,
+  "err_m": 0.29,
+  "cam": 0.994,
+  "cam_t90": 192,
+  "dist_m": 72.1,
+  "rtf": 0.786,
+  "rtf_min": 0.69,
+  "gpu": 62,
+  "mem_gb": 5.1,
+  "hz": {
+   "v_front": 1.09,
+   "v_left": 1.09,
+   "v_right": 1.09
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.8,
+  "visits": [
+   {
+    "person": 1,
+    "t": 144.6,
+    "dur": 8.0,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 246.8,
+    "dur": 353.2,
+    "min_bearing": 60,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 0.2,
+    "dur": 57.0,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 82.4,
+    "dur": 3.8,
+    "min_bearing": 43,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 99.4,
+    "dur": 21.6,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 143.0,
+    "dur": 3.4,
+    "min_bearing": 39,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 149.4,
+    "dur": 3.0,
+    "min_bearing": 42,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "A_s3",
+  "kind": "A",
+  "done": true,
+  "mission_s": 345,
+  "entries": 6,
+  "passed": 1,
+  "side": 1,
+  "side_passed": 1,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 6,
+  "stop_s": 4.8,
+  "holds": 11,
+  "hold_s": 16.6,
+  "spins": 7,
+  "active_s": 110.8,
+  "found": 3,
+  "people": 3,
+  "wrong": 2,
+  "first_s": 4,
+  "last_s": 124,
+  "err_m": 0.26,
+  "cam": 0.999,
+  "cam_t90": 168,
+  "dist_m": 77.3,
+  "rtf": 0.805,
+  "rtf_min": 0.71,
+  "gpu": 49,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.44
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.04,
+  "visits": [
+   {
+    "person": 1,
+    "t": 26.0,
+    "dur": 17.8,
+    "min_bearing": 25,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 108.0,
+    "dur": 11.6,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 195.8,
+    "dur": 149.0,
+    "min_bearing": 51,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 2,
+    "t": 163.0,
+    "dur": 9.2,
+    "min_bearing": 4,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 23.4,
+    "dur": 26.8,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 105.4,
+    "dur": 11.8,
+    "min_bearing": 10,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "B1_s3",
+  "kind": "B1",
+  "done": true,
+  "mission_s": 248,
+  "entries": 4,
+  "passed": 0,
+  "side": 1,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 2,
+  "stop_s": 1.4,
+  "holds": 2,
+  "hold_s": 2.4,
+  "spins": 2,
+  "active_s": 78.8,
+  "found": 3,
+  "people": 3,
+  "wrong": 0,
+  "first_s": 3,
+  "last_s": 80,
+  "err_m": 0.32,
+  "cam": 0.99,
+  "cam_t90": 110,
+  "dist_m": 60.3,
+  "rtf": 0.752,
+  "rtf_min": 0.65,
+  "gpu": 68,
+  "mem_gb": 5.1,
+  "hz": {
+   "right": 1.67,
+   "left": 1.66
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.93,
+  "visits": [
+   {
+    "person": 1,
+    "t": 42.9,
+    "dur": 35.0,
+    "min_bearing": 5,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 136.9,
+    "dur": 111.0,
+    "min_bearing": 53,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 103.5,
+    "dur": 11.8,
+    "min_bearing": 17,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 38.5,
+    "dur": 36.2,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "D_s3",
+  "kind": "D",
+  "done": true,
+  "mission_s": 529,
+  "entries": 5,
+  "passed": 0,
+  "side": 1,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.8,
+  "holds": 3,
+  "hold_s": 2.4,
+  "spins": 3,
+  "active_s": 96.2,
+  "found": 3,
+  "people": 3,
+  "wrong": 3,
+  "first_s": 4,
+  "last_s": 114,
+  "err_m": 0.12,
+  "cam": 1.0,
+  "cam_t90": 145,
+  "dist_m": 76.5,
+  "rtf": 0.8,
+  "rtf_min": 0.68,
+  "gpu": 46,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.53
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.02,
+  "visits": [
+   {
+    "person": 1,
+    "t": 86.6,
+    "dur": 22.0,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 172.4,
+    "dur": 356.2,
+    "min_bearing": 49,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 139.0,
+    "dur": 10.4,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 5.2,
+    "dur": 31.0,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 83.8,
+    "dur": 20.4,
+    "min_bearing": 7,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "E_s3",
+  "kind": "E",
+  "done": true,
+  "mission_s": 250,
+  "entries": 5,
+  "passed": 1,
+  "side": 1,
+  "side_passed": 1,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 0,
+  "stop_s": 0,
+  "holds": 8,
+  "hold_s": 8.6,
+  "spins": 8,
+  "active_s": 116.2,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": 5,
+  "last_s": 136,
+  "err_m": 0.11,
+  "cam": 0.996,
+  "cam_t90": 165,
+  "dist_m": 75.4,
+  "rtf": 0.807,
+  "rtf_min": 0.68,
+  "gpu": 47,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.46
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.02,
+  "visits": [
+   {
+    "person": 1,
+    "t": 126.6,
+    "dur": 5.8,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 192.2,
+    "dur": 57.8,
+    "min_bearing": 51,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 2,
+    "t": 160.2,
+    "dur": 8.0,
+    "min_bearing": 43,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 23.4,
+    "dur": 9.2,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 108.4,
+    "dur": 20.8,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "F_s3",
+  "kind": "F",
+  "done": true,
+  "mission_s": 493,
+  "entries": 4,
+  "passed": 2,
+  "side": 2,
+  "side_passed": 2,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.8,
+  "holds": 10,
+  "hold_s": 10.6,
+  "spins": 9,
+  "active_s": 132.2,
+  "found": 3,
+  "people": 3,
+  "wrong": 3,
+  "first_s": 3,
+  "last_s": 140,
+  "err_m": 0.22,
+  "cam": 0.991,
+  "cam_t90": 179,
+  "dist_m": 73.4,
+  "rtf": 0.798,
+  "rtf_min": 0.68,
+  "gpu": 47,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.43
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.54,
+  "visits": [
+   {
+    "person": 1,
+    "t": 126.9,
+    "dur": 7.4,
+    "min_bearing": 5,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 211.3,
+    "dur": 281.2,
+    "min_bearing": 49,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 2,
+    "t": 164.1,
+    "dur": 19.6,
+    "min_bearing": 18,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 107.1,
+    "dur": 23.2,
+    "min_bearing": 59,
+    "known": true,
+    "caught": false
+   }
+  ]
+ },
+ {
+  "run": "C2_s3",
+  "kind": "C2",
+  "done": true,
+  "mission_s": 600,
+  "entries": 10,
+  "passed": 0,
+  "side": 2,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 1.2,
+  "holds": 1,
+  "hold_s": 1.6,
+  "spins": 1,
+  "active_s": 239.2,
+  "found": 3,
+  "people": 3,
+  "wrong": 7,
+  "first_s": -14,
+  "last_s": 260,
+  "err_m": 0.47,
+  "cam": 0.994,
+  "cam_t90": 283,
+  "dist_m": 123.5,
+  "rtf": 0.763,
+  "rtf_min": 0.64,
+  "gpu": 61,
+  "mem_gb": 5.1,
+  "hz": {
+   "v_front": 1.1,
+   "v_left": 1.1,
+   "v_right": 1.1
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.79,
+  "visits": [
+   {
+    "person": 1,
+    "t": 47.3,
+    "dur": 2.6,
+    "min_bearing": 47,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 230.1,
+    "dur": 4.8,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 305.9,
+    "dur": 5.0,
+    "min_bearing": 51,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 336.1,
+    "dur": 263.8,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 279.1,
+    "dur": 8.6,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 20.5,
+    "dur": 53.8,
+    "min_bearing": 6,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 179.5,
+    "dur": 10.8,
+    "min_bearing": 16,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 223.7,
+    "dur": 8.6,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 308.5,
+    "dur": 5.2,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 331.9,
+    "dur": 8.0,
+    "min_bearing": 9,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "A_s4",
+  "kind": "A",
+  "done": true,
+  "mission_s": 279,
+  "entries": 4,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 10,
+  "stop_s": 8.2,
+  "holds": 19,
+  "hold_s": 31.2,
+  "spins": 11,
+  "active_s": 133.8,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": 29,
+  "last_s": 100,
+  "err_m": 0.28,
+  "cam": 0.995,
+  "cam_t90": 130,
+  "dist_m": 78.2,
+  "rtf": 0.799,
+  "rtf_min": 0.69,
+  "gpu": 50,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.42
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 2.27,
+  "visits": [
+   {
+    "person": 1,
+    "t": 140.7,
+    "dur": 18.2,
+    "min_bearing": 29,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 117.5,
+    "dur": 4.0,
+    "min_bearing": 33,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 188.9,
+    "dur": 2.8,
+    "min_bearing": 31,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 45.9,
+    "dur": 9.6,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "B1_s4",
+  "kind": "B1",
+  "done": true,
+  "mission_s": 206,
+  "entries": 5,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 0,
+  "stop_s": 0,
+  "holds": 5,
+  "hold_s": 6.8,
+  "spins": 5,
+  "active_s": 111.4,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": -13,
+  "last_s": 50,
+  "err_m": 0.2,
+  "cam": 0.998,
+  "cam_t90": 162,
+  "dist_m": 87.8,
+  "rtf": 0.747,
+  "rtf_min": 0.66,
+  "gpu": 68,
+  "mem_gb": 5.1,
+  "hz": {
+   "right": 1.65,
+   "left": 1.67
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.33,
+  "visits": [
+   {
+    "person": 1,
+    "t": 84.2,
+    "dur": 11.8,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 115.2,
+    "dur": 3.2,
+    "min_bearing": 39,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 48.8,
+    "dur": 22.2,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 135.6,
+    "dur": 3.0,
+    "min_bearing": 25,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 161.4,
+    "dur": 11.0,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "D_s4",
+  "kind": "D",
+  "done": true,
+  "mission_s": 452,
+  "entries": 4,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 0,
+  "stop_s": 0,
+  "holds": 5,
+  "hold_s": 7.0,
+  "spins": 5,
+  "active_s": 86.2,
+  "found": 3,
+  "people": 3,
+  "wrong": 2,
+  "first_s": -9,
+  "last_s": 86,
+  "err_m": 0.21,
+  "cam": 0.964,
+  "cam_t90": 114,
+  "dist_m": 76.7,
+  "rtf": 0.787,
+  "rtf_min": 0.69,
+  "gpu": 47,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.49
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.99,
+  "visits": [
+   {
+    "person": 1,
+    "t": 115.2,
+    "dur": 15.4,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 83.4,
+    "dur": 27.4,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 177.8,
+    "dur": 4.6,
+    "min_bearing": 27,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 38.8,
+    "dur": 7.0,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "E_s4",
+  "kind": "E",
+  "done": true,
+  "mission_s": 232,
+  "entries": 5,
+  "passed": 1,
+  "side": 1,
+  "side_passed": 1,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.8,
+  "holds": 4,
+  "hold_s": 4.0,
+  "spins": 4,
+  "active_s": 118.2,
+  "found": 3,
+  "people": 3,
+  "wrong": 0,
+  "first_s": 15,
+  "last_s": 149,
+  "err_m": 0.14,
+  "cam": 0.998,
+  "cam_t90": 167,
+  "dist_m": 87.4,
+  "rtf": 0.801,
+  "rtf_min": 0.68,
+  "gpu": 52,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.46
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.92,
+  "visits": [
+   {
+    "person": 1,
+    "t": 83.0,
+    "dur": 7.6,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 110.2,
+    "dur": 1.2,
+    "min_bearing": 72,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 2,
+    "t": 42.0,
+    "dur": 21.2,
+    "min_bearing": 29,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 133.4,
+    "dur": 2.8,
+    "min_bearing": 33,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 149.4,
+    "dur": 27.8,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "F_s4",
+  "kind": "F",
+  "done": true,
+  "mission_s": 316,
+  "entries": 5,
+  "passed": 2,
+  "side": 2,
+  "side_passed": 2,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.6,
+  "holds": 10,
+  "hold_s": 10.2,
+  "spins": 10,
+  "active_s": 161.0,
+  "found": 3,
+  "people": 3,
+  "wrong": 2,
+  "first_s": 17,
+  "last_s": 231,
+  "err_m": 0.26,
+  "cam": 0.988,
+  "cam_t90": 251,
+  "dist_m": 93.7,
+  "rtf": 0.8,
+  "rtf_min": 0.69,
+  "gpu": 52,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.44
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.89,
+  "visits": [
+   {
+    "person": 1,
+    "t": 155.2,
+    "dur": 2.0,
+    "min_bearing": 64,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 1,
+    "t": 177.2,
+    "dur": 26.4,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 44.8,
+    "dur": 37.8,
+    "min_bearing": 14,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 207.8,
+    "dur": 3.8,
+    "min_bearing": 94,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 3,
+    "t": 231.6,
+    "dur": 29.4,
+    "min_bearing": 24,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "C2_s4",
+  "kind": "C2",
+  "done": true,
+  "mission_s": 378,
+  "entries": 9,
+  "passed": 0,
+  "side": 1,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.6,
+  "holds": 3,
+  "hold_s": 2.6,
+  "spins": 2,
+  "active_s": 199.6,
+  "found": 3,
+  "people": 3,
+  "wrong": 6,
+  "first_s": 5,
+  "last_s": 97,
+  "err_m": 0.55,
+  "cam": 0.998,
+  "cam_t90": 132,
+  "dist_m": 98.6,
+  "rtf": 0.77,
+  "rtf_min": 0.69,
+  "gpu": 61,
+  "mem_gb": 5.1,
+  "hz": {
+   "v_front": 1.1,
+   "v_left": 1.1,
+   "v_right": 1.1
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.07,
+  "visits": [
+   {
+    "person": 1,
+    "t": 144.0,
+    "dur": 59.0,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 213.0,
+    "dur": 4.2,
+    "min_bearing": 54,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 242.0,
+    "dur": 4.4,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 253.2,
+    "dur": 1.8,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 282.0,
+    "dur": 3.0,
+    "min_bearing": 6,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 95.8,
+    "dur": 32.0,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 273.0,
+    "dur": 4.8,
+    "min_bearing": 6,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 294.2,
+    "dur": 3.2,
+    "min_bearing": 34,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 6.8,
+    "dur": 23.0,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "A_s5",
+  "kind": "A",
+  "done": true,
+  "mission_s": 226,
+  "entries": 4,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 9,
+  "stop_s": 16.6,
+  "holds": 14,
+  "hold_s": 20.6,
+  "spins": 11,
+  "active_s": 137.0,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": 6,
+  "last_s": 150,
+  "err_m": 0.14,
+  "cam": 0.993,
+  "cam_t90": 192,
+  "dist_m": 75.8,
+  "rtf": 0.807,
+  "rtf_min": 0.71,
+  "gpu": 51,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.47
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 5,
+  "min_d": 1.39,
+  "visits": [
+   {
+    "person": 1,
+    "t": 73.8,
+    "dur": 35.4,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 135.2,
+    "dur": 9.6,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 112.2,
+    "dur": 16.2,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 202.8,
+    "dur": 13.4,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "B1_s5",
+  "kind": "B1",
+  "done": true,
+  "mission_s": 199,
+  "entries": 4,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.6,
+  "holds": 3,
+  "hold_s": 6.6,
+  "spins": 3,
+  "active_s": 102.2,
+  "found": 3,
+  "people": 3,
+  "wrong": 2,
+  "first_s": 3,
+  "last_s": 129,
+  "err_m": 0.12,
+  "cam": 0.993,
+  "cam_t90": 166,
+  "dist_m": 74.1,
+  "rtf": 0.748,
+  "rtf_min": 0.65,
+  "gpu": 71,
+  "mem_gb": 5.1,
+  "hz": {
+   "left": 1.65,
+   "right": 1.66
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.52,
+  "visits": [
+   {
+    "person": 1,
+    "t": 36.5,
+    "dur": 31.0,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 121.3,
+    "dur": 25.6,
+    "min_bearing": 15,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 81.7,
+    "dur": 2.6,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 179.1,
+    "dur": 10.4,
+    "min_bearing": 18,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "D_s5",
+  "kind": "D",
+  "done": true,
+  "mission_s": 384,
+  "entries": 5,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.8,
+  "holds": 1,
+  "hold_s": 1.2,
+  "spins": 1,
+  "active_s": 101.4,
+  "found": 3,
+  "people": 3,
+  "wrong": 4,
+  "first_s": 5,
+  "last_s": 155,
+  "err_m": 0.19,
+  "cam": 0.993,
+  "cam_t90": 209,
+  "dist_m": 77.0,
+  "rtf": 0.778,
+  "rtf_min": 0.67,
+  "gpu": 53,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.47
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.0,
+  "visits": [
+   {
+    "person": 1,
+    "t": 50.1,
+    "dur": 15.4,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 94.3,
+    "dur": 62.0,
+    "min_bearing": 4,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 71.3,
+    "dur": 4.4,
+    "min_bearing": 42,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 79.5,
+    "dur": 4.6,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 217.7,
+    "dur": 6.2,
+    "min_bearing": 4,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "E_s5",
+  "kind": "E",
+  "done": true,
+  "mission_s": 240,
+  "entries": 7,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 0,
+  "stop_s": 0,
+  "holds": 6,
+  "hold_s": 7.6,
+  "spins": 5,
+  "active_s": 132.6,
+  "found": 3,
+  "people": 3,
+  "wrong": 2,
+  "first_s": 5,
+  "last_s": 79,
+  "err_m": 0.24,
+  "cam": 0.988,
+  "cam_t90": 168,
+  "dist_m": 84.6,
+  "rtf": 0.799,
+  "rtf_min": 0.71,
+  "gpu": 53,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.43
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.7,
+  "visits": [
+   {
+    "person": 1,
+    "t": 60.3,
+    "dur": 45.4,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 134.3,
+    "dur": 8.8,
+    "min_bearing": 29,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 206.3,
+    "dur": 5.4,
+    "min_bearing": 5,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 221.1,
+    "dur": 18.0,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 53.9,
+    "dur": 2.6,
+    "min_bearing": 15,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 117.1,
+    "dur": 10.8,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 175.7,
+    "dur": 23.4,
+    "min_bearing": 4,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "F_s5",
+  "kind": "F",
+  "done": true,
+  "mission_s": 208,
+  "entries": 5,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.6,
+  "holds": 4,
+  "hold_s": 6.4,
+  "spins": 4,
+  "active_s": 127.6,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": 6,
+  "last_s": 137,
+  "err_m": 0.15,
+  "cam": 0.993,
+  "cam_t90": 171,
+  "dist_m": 74.5,
+  "rtf": 0.798,
+  "rtf_min": 0.68,
+  "gpu": 52,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.44
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.87,
+  "visits": [
+   {
+    "person": 1,
+    "t": 58.0,
+    "dur": 11.6,
+    "min_bearing": 28,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 72.6,
+    "dur": 21.0,
+    "min_bearing": 28,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 122.8,
+    "dur": 5.8,
+    "min_bearing": 5,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 106.8,
+    "dur": 6.8,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 184.4,
+    "dur": 14.2,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "C2_s5",
+  "kind": "C2",
+  "done": true,
+  "mission_s": 365,
+  "entries": 9,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 2,
+  "stop_s": 1.4,
+  "holds": 1,
+  "hold_s": 1.2,
+  "spins": 1,
+  "active_s": 205.6,
+  "found": 3,
+  "people": 3,
+  "wrong": 5,
+  "first_s": 22,
+  "last_s": 259,
+  "err_m": 0.47,
+  "cam": 0.997,
+  "cam_t90": 285,
+  "dist_m": 114.4,
+  "rtf": 0.783,
+  "rtf_min": 0.69,
+  "gpu": 63,
+  "mem_gb": 5.1,
+  "hz": {
+   "v_front": 1.1,
+   "v_left": 1.1,
+   "v_right": 1.1
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.69,
+  "visits": [
+   {
+    "person": 1,
+    "t": 96.8,
+    "dur": 74.8,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 247.6,
+    "dur": 5.6,
+    "min_bearing": 30,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 329.8,
+    "dur": 5.6,
+    "min_bearing": 4,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 345.4,
+    "dur": 19.2,
+    "min_bearing": 13,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 64.4,
+    "dur": 28.6,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 186.4,
+    "dur": 7.4,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 207.2,
+    "dur": 5.4,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 225.0,
+    "dur": 16.8,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 294.0,
+    "dur": 29.0,
+    "min_bearing": 5,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "A_s6",
+  "kind": "A",
+  "done": true,
+  "mission_s": 247,
+  "entries": 4,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 4,
+  "stop_s": 2.4,
+  "holds": 12,
+  "hold_s": 15.4,
+  "spins": 6,
+  "active_s": 102.6,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": 21,
+  "last_s": 118,
+  "err_m": 0.08,
+  "cam": 0.997,
+  "cam_t90": 160,
+  "dist_m": 75.7,
+  "rtf": 0.796,
+  "rtf_min": 0.68,
+  "gpu": 54,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.42
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.31,
+  "visits": [
+   {
+    "person": 1,
+    "t": 50.7,
+    "dur": 26.6,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 87.9,
+    "dur": 3.2,
+    "min_bearing": 4,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 119.3,
+    "dur": 37.0,
+    "min_bearing": 5,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 161.3,
+    "dur": 20.8,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "B1_s6",
+  "kind": "B1",
+  "done": true,
+  "mission_s": 271,
+  "entries": 4,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.6,
+  "holds": 4,
+  "hold_s": 4.6,
+  "spins": 4,
+  "active_s": 95.4,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": -15,
+  "last_s": 120,
+  "err_m": 0.14,
+  "cam": 1.0,
+  "cam_t90": 143,
+  "dist_m": 73.4,
+  "rtf": 0.749,
+  "rtf_min": 0.67,
+  "gpu": 71,
+  "mem_gb": 5.1,
+  "hz": {
+   "left": 1.66,
+   "right": 1.66
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.07,
+  "visits": [
+   {
+    "person": 1,
+    "t": 30.9,
+    "dur": 19.6,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 58.5,
+    "dur": 7.8,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 152.1,
+    "dur": 15.6,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 140.1,
+    "dur": 7.0,
+    "min_bearing": 3,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "D_s6",
+  "kind": "D",
+  "done": true,
+  "mission_s": 360,
+  "entries": 6,
+  "passed": 1,
+  "side": 2,
+  "side_passed": 1,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.6,
+  "holds": 4,
+  "hold_s": 3.4,
+  "spins": 4,
+  "active_s": 101.2,
+  "found": 3,
+  "people": 3,
+  "wrong": 2,
+  "first_s": -11,
+  "last_s": 109,
+  "err_m": 0.11,
+  "cam": 1.0,
+  "cam_t90": 137,
+  "dist_m": 75.2,
+  "rtf": 0.79,
+  "rtf_min": 0.69,
+  "gpu": 49,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.52
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.04,
+  "visits": [
+   {
+    "person": 1,
+    "t": 26.1,
+    "dur": 24.0,
+    "min_bearing": 9,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 60.1,
+    "dur": 6.2,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 109.1,
+    "dur": 20.4,
+    "min_bearing": 59,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 149.3,
+    "dur": 15.6,
+    "min_bearing": 10,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 172.5,
+    "dur": 1.8,
+    "min_bearing": 164,
+    "known": true,
+    "caught": false
+   },
+   {
+    "person": 3,
+    "t": 135.5,
+    "dur": 8.0,
+    "min_bearing": 5,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "E_s6",
+  "kind": "E",
+  "done": true,
+  "mission_s": 490,
+  "entries": 4,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 0,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 0.6,
+  "holds": 8,
+  "hold_s": 7.2,
+  "spins": 8,
+  "active_s": 120.8,
+  "found": 3,
+  "people": 3,
+  "wrong": 3,
+  "first_s": 18,
+  "last_s": 180,
+  "err_m": 0.13,
+  "cam": 0.996,
+  "cam_t90": 203,
+  "dist_m": 84.5,
+  "rtf": 0.781,
+  "rtf_min": 0.65,
+  "gpu": 57,
+  "mem_gb": 5.1,
+  "hz": {
+   "front": 2.41
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 0.98,
+  "visits": [
+   {
+    "person": 1,
+    "t": 42.4,
+    "dur": 16.6,
+    "min_bearing": 24,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 69.8,
+    "dur": 30.6,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 166.6,
+    "dur": 14.0,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 202.6,
+    "dur": 19.0,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "F_s6",
+  "kind": "F",
+  "done": true,
+  "mission_s": 258,
+  "entries": 4,
+  "passed": 0,
+  "side": 0,
+  "side_passed": 0,
+  "new": 1,
+  "new_passed": 0,
+  "stops": 1,
+  "stop_s": 1.6,
+  "holds": 7,
+  "hold_s": 10.0,
+  "spins": 7,
+  "active_s": 130.2,
+  "found": 3,
+  "people": 3,
+  "wrong": 1,
+  "first_s": 17,
+  "last_s": 151,
+  "err_m": 0.15,
+  "cam": 0.998,
+  "cam_t90": 181,
+  "dist_m": 71.9,
+  "rtf": 0.792,
+  "rtf_min": 0.71,
+  "gpu": 52,
+  "mem_gb": 5.0,
+  "hz": {
+   "front": 2.42
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 1,
+  "min_d": 2.06,
+  "visits": [
+   {
+    "person": 1,
+    "t": 45.8,
+    "dur": 34.6,
+    "min_bearing": 1,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 85.0,
+    "dur": 3.4,
+    "min_bearing": 25,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 150.6,
+    "dur": 26.6,
+    "min_bearing": 33,
+    "known": false,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 183.4,
+    "dur": 15.2,
+    "min_bearing": 5,
+    "known": true,
+    "caught": true
+   }
+  ]
+ },
+ {
+  "run": "C2_s6",
+  "kind": "C2",
+  "done": true,
+  "mission_s": 535,
+  "entries": 7,
+  "passed": 0,
+  "side": 1,
+  "side_passed": 0,
+  "new": 1,
+  "new_passed": 0,
+  "stops": 0,
+  "stop_s": 0,
+  "holds": 1,
+  "hold_s": 0.8,
+  "spins": 1,
+  "active_s": 198.4,
+  "found": 3,
+  "people": 3,
+  "wrong": 6,
+  "first_s": -14,
+  "last_s": 322,
+  "err_m": 0.3,
+  "cam": 1.0,
+  "cam_t90": 342,
+  "dist_m": 118.0,
+  "rtf": 0.782,
+  "rtf_min": 0.67,
+  "gpu": 64,
+  "mem_gb": 5.1,
+  "hz": {
+   "v_front": 1.1,
+   "v_left": 1.1,
+   "v_right": 1.1
+  },
+  "falls": 0,
+  "falls2": 0,
+  "stuck": 0,
+  "min_d": 1.05,
+  "visits": [
+   {
+    "person": 1,
+    "t": 44.4,
+    "dur": 105.2,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 159.6,
+    "dur": 86.6,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 249.0,
+    "dur": 21.6,
+    "min_bearing": 0,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 1,
+    "t": 283.4,
+    "dur": 4.2,
+    "min_bearing": 2,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 303.4,
+    "dur": 0.6,
+    "min_bearing": 82,
+    "known": false,
+    "caught": true
+   },
+   {
+    "person": 2,
+    "t": 352.4,
+    "dur": 54.4,
+    "min_bearing": 8,
+    "known": true,
+    "caught": true
+   },
+   {
+    "person": 3,
+    "t": 341.2,
+    "dur": 4.6,
+    "min_bearing": 24,
+    "known": true,
+    "caught": true
+   }
+  ]
+ }
+]

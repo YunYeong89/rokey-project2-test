@@ -10,7 +10,7 @@ import cv2, numpy as np
 from PIL import Image, ImageDraw, ImageFont
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 import metrics as M, camrig as C, percep_metrics as PM  # noqa: E402,E401
-NAME = dict(A="A 앞 120도 1대", B1="B 120도 2대 (좌우)", B2="B2", C1="C1 어안 그대로", C2="C 어안 → 3장", D="D 카메라 좌우 왕복", E="E 몸 돌려 걷기", F="F 라이다 먼저", G="G 2대 가볍게"); X0, X1, Y0, Y1 = -11.5, 9.0, -2.4, 9.6; S = 640 / (X1 - X0); HM = int((Y1 - Y0) * S); FPS = 25
+NAME = dict(A="A 앞 120도 1대", B1="B 120도 2대 (좌우)", B2="B2", C1="C1 어안 그대로", C2="C 어안 → 3장", D="D 카메라 좌우 왕복", E="E 몸 돌려 걷기", F="F 라이다 먼저", G="G 2대 가볍게"); X0, X1, Y0, Y1 = -11.5, 11.5, -2.4, 9.6; S = 640 / (X1 - X0); HM = int((Y1 - Y0) * S); FPS = 25
 _f = next(p for p in ("/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc") if Path(p).exists()); FT = {k: ImageFont.truetype(_f, k) for k in (15, 20, 24)}
 px = lambda x, y: (int((x - X0) * S), int((Y1 - y) * S))  # noqa: E731
 
