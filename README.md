@@ -501,7 +501,7 @@ ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}" ros2 topic echo /go2/person_test/detections
 <table>
   <tr><th>이름</th><th>주요 업무 · 기술 스택</th></tr>
   <tr>
-    <td align="center" width="130"><b>배영준</b><br/>(팀장)</td>
+    <td align="center" width="130"><b>배준영</b><br/>(팀장)</td>
     <td>
       <ul>
         <li>Isaac Sim 병원 재난 씬에서 Go2 두 대를 함께 돌리는 통합 실행 환경 구축 </li>
