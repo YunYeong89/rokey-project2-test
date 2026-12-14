@@ -15,7 +15,7 @@ robot1(정찰)이 스스로 돌아다니며 지도를 만들고 사람을 찾는
 | Node 20 이상 | 웹 빌드 |
 | 정책 · 씬 | test1 저장소에 있는 것 그대로 (mixed_74k, 병원 재난 씬) |
 
-`ROS_DOMAIN_ID` 는 팀과 겹치지 않는 값을 쓴다 (기본 77).
+`ROS_DOMAIN_ID` 는 우리 조에 배정된 101 ~ 107 안의 값만 쓴다 (기본 102).
 
 ## 2. 빌드 (처음 한 번)
 ```bash
@@ -28,7 +28,7 @@ cd ui_web && npm ci && npm run build && cd ..
 긴 작업이라 tmux 안에서 한다. 아래 한 줄이 시뮬레이터 · 노드 · 관제 · 웹을 모두 띄우고, 죽은 것이 있으면 다시 띄운다.
 ```bash
 tmux new -s int4
-export ROS_DOMAIN_ID=77
+export ROS_DOMAIN_ID=102
 python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
     --sim "--headless --lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
 ```
@@ -143,7 +143,7 @@ Isaac 녹화는 화면 캡처가 아니라 뷰포트 렌더다: `<run>/rec.ctl` 
 ## SLAM 을 더한 전체 실행 (창 모드, 녹화 없음)
 
 ```bash
-cd ~/ares-int4 && export ROS_DOMAIN_ID=77 && L=~/ares_logs/int4slam/live_$(date +%H%M) && mkdir -p $L && python3 int4/run.py --log $L --note $L/restarts.md --stack full --slam shadow --sim "--lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
+cd ~/ares-int4 && export ROS_DOMAIN_ID=102 && L=~/ares_logs/int4slam/live_$(date +%H%M) && mkdir -p $L && python3 int4/run.py --log $L --note $L/restarts.md --stack full --slam shadow --sim "--lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
 ```
 
 웹 http://localhost:5175 의 지도 칸 오른쪽 아래 [매퍼 지도 | SLAM 지도] 로 바꾼다. http://localhost:5175/?map=slam 이면 SLAM 지도로 시작한다. 끄기는 같은 창에서 Ctrl+C.

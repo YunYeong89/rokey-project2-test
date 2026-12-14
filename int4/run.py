@@ -9,9 +9,22 @@ from pathlib import Path
 
 H = Path(__file__).resolve().parent; R = H.parent; E = os.environ
 ap = argparse.ArgumentParser(); ap.add_argument("--log", required=True); ap.add_argument("--stack", default="full", choices=("sim", "explore", "nav", "full")); ap.add_argument("--sim", default="--headless", help="sim_2robots.py 인자")
-ap.add_argument("--slam", default="off", choices=("off", "shadow", "on"), help="slam_toolbox: shadow = 옆에서 지도만 만들고 비교 (기존 지도 · TF 에 영향 없음), on = SLAM 지도와 위치로 실제 주행"); ap.add_argument("--explorer", default="legacy", choices=("legacy", "scope"), help="정찰로봇이 갈 곳을 고르는 방식: legacy = 지금 그대로, scope = int4/scope_explorer.py"); ap.add_argument("--area", default="part", choices=("part", "full"), help="part = 로비 둘레 (지금까지와 같음), full = 병원 전체 (약 76 x 42 m)"); ap.add_argument("--max-vx", default="1.0"); ap.add_argument("--wall-side", default="left"); ap.add_argument("--time-limit", default="0", help="임무 제한 시간 [s]. 0 = 제한 없음"); ap.add_argument("--note", default=str(R / "NIGHT_LOG.md")); A = ap.parse_args()
-D = Path(A.log).expanduser(); D.mkdir(parents=True, exist_ok=True); DOM = E.get("ROS_DOMAIN_ID", "77"); ISAAC = E.get("ISAACSIM_DIR", str(Path.home() / "isaacsim"))
-YPY = E.get("YOLO_PY", str(Path.home() / "yolo_venv/bin/python")); YW = E.get("YOLO_WEIGHTS", str(R / "yolo11n.pt")); WEB = E.get("WEB_PORT", "5175")
+ap.add_argument("--slam", default="off", choices=("off", "shadow", "on"), help="slam_toolbox: shadow = 옆에서 지도만 만들고 비교 (기존 지도 · TF 에 영향 없음), on = SLAM 지도와 위치로 실제 주행"); ap.add_argument("--explorer", default="legacy", choices=("legacy", "scope"), help="정찰로봇이 갈 곳을 고르는 방식: legacy = 지금 그대로, scope = int4/scope_explorer.py"); ap.add_argument("--area", default="part", choices=("part", "full"), help="part = 로비 둘레 (지금까지와 같음), full = 병원 전체 (약 76 x 42 m)"); ap.add_argument("--yolo", default="recall", choices=("recall", "base"), help="recall = 팀원이 12/14 에 다시 학습한 사람 찾기 가중치 (test1), base = 학습 전 yolo11n"); ap.add_argument("--imgsz", default="640", help="YOLO 에 넣는 그림 크기 (recall 은 640 으로 학습)"); ap.add_argument("--max-vx", default="1.0"); ap.add_argument("--wall-side", default="left"); ap.add_argument("--time-limit", default="0", help="임무 제한 시간 [s]. 0 = 제한 없음"); ap.add_argument("--note", default=str(R / "NIGHT_LOG.md")); A = ap.parse_args()
+
+
+def weights(kind):
+    """가중치 파일 자리. 새로 학습한 것은 저장소에 또 넣지 않고 origin/test1 에서 꺼내 ~/ares_models 에 둔다"""
+    if kind == "base": return str(R / "yolo11n.pt")
+    f = Path.home() / "ares_models/go2_person_yolo11n_recall.pt"
+    if not f.exists():
+        b = subprocess.run(["git", "-C", str(R), "show", "origin/test1:isaacpjt/models/" + f.name], capture_output=True)
+        if b.returncode: sys.exit(f"{f} 가 없고 origin/test1 에서도 꺼내지 못함 (git fetch origin 뒤 다시, 또는 --yolo base): {b.stderr.decode()[:200]}")
+        f.parent.mkdir(exist_ok=True); f.write_bytes(b.stdout)
+    return str(f)
+
+
+D = Path(A.log).expanduser(); D.mkdir(parents=True, exist_ok=True); DOM = E.get("ROS_DOMAIN_ID", "102"); ISAAC = E.get("ISAACSIM_DIR", str(Path.home() / "isaacsim"))
+YPY = E.get("YOLO_PY", str(Path.home() / "yolo_venv/bin/python")); YW = E.get("YOLO_WEIGHTS") or weights(A.yolo); WEB = E.get("WEB_PORT", "5175")
 if A.area == "full" and "--lidar1" not in A.sim: A.sim += " --lidar1 ray"      # RTX 라이다는 되돌아오지 않은 빛을 빈칸으로 봐서 벽 너머까지 빈 땅으로 찍는다
 if A.area == "full" and "--lidar2" not in A.sim: A.sim += " --lidar2 ray"
 AREA = {"part": "", "full": " INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40"}[A.area]      # 탐색 범위, 지도 범위 (x최소,x최대,y최소,y최대)
@@ -26,7 +39,7 @@ if A.stack in ("explore", "full"):
           "mapper": ros + t1 + "mapper " + ("--slam-on " if A.slam == "on" else "") + cam.format(d="/robot1/depth_map") + " --scan-topic /robot1/scan_map --odom-frame robot1/odom --base-frame robot1/base --min-obstacle-z 0.12 --max-obstacle-z 1.65 --depth-max-range 2.8 --lidar-max-range 12.0 --autosave-interval 20.0" + st,
           "planner": ros + t1 + f"planner --base-frame robot1/base --goal-timeout 35.0 --replan-period 1.2 --wall-side {A.wall_side}" + st + fused,
           "controller": ros + t1 + "controller " + cam.format(d="/robot1/camera/depth/image_raw") + f" --base-frame robot1/base --scan-topic /robot1/scan --max-vx {A.max_vx} --wall-side {A.wall_side}" + st + " -r /cmd_vel:=/robot1/cmd_vel_explore",
-          "people": ros.replace("exec ", "exec nice -n 5 ") + f"{YPY} {H}/t1_nodes.py people --weights {YW} --confidence 0.35 --rgb-topic /robot1/camera/image_raw " + cam.format(d="/robot1/camera/depth/image_raw") + st,
+          "people": ros.replace("exec ", "exec nice -n 5 ") + f"{YPY} {H}/t1_nodes.py people --weights {YW} --imgsz {A.imgsz} --confidence 0.35 --rgb-topic /robot1/camera/image_raw " + cam.format(d="/robot1/camera/depth/image_raw") + st,
           "bridge": ros + f"python3 {H}/mission_bridge.py" + (" --slam-on" if A.slam == "on" else "") + st + fused}
 if A.explorer == "scope" and "planner" in C: C["planner"] = ros + f"python3 {H}/scope_explorer.py --base-frame robot1/base" + st + fused
 if A.slam != "off": C |= {"slam": ros + f"ros2 launch {H}/slam.launch.py mode:={A.slam}"}
