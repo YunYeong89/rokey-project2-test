@@ -4,7 +4,7 @@
 발행  /clock  /robotN/odom (map 좌표)  /robotN/scan  /robot1/camera/{image_raw,depth/image_raw,camera_info}
 TF    robotN/odom → robotN/base → robotN/lidar, robot1/FrontCamera   (map → robot1/odom 은 매퍼, map → robot2/odom 은 nav launch)
 구독  /robotN/cmd_vel (0.5 s 동안 안 오면 정지)
-로봇마다 mixed_74k 정책 하나씩 (안에 기록이 있어 공유하지 않는다). torch 스레드 2개.
+로봇마다 걷는 정책 하나씩 (mixed_74k 는 안에 기록이 있어 공유하지 않는다). --policy 로 바꾼다. torch 스레드 2개.
 """
 import argparse, csv, math, os, sys, time
 from pathlib import Path
@@ -20,6 +20,7 @@ ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace",
 ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
 ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선 라이다 /robot1/scan_ray (720줄, 10 Hz). 화면 갱신이 밀려도 빠지는 구간이 없다")
+ap.add_argument("--policy", choices=("mixed74k", "flat_sprint", "rough_fast"), default="mixed74k", help="걷는 정책 (두 로봇 모두). mixed74k = 원래 값, flat_sprint · rough_fast = 팀원 정책 (~/ares_policies, walk_policy.py 참고)")
 A = ap.parse_args()
 sys.path[:0] = [str(HERE), str(SCRIPTS)]; sys.argv = [sys.argv[0]] + (["--headless"] if A.headless else [])
 import isaacsim                                        # noqa: E402
@@ -28,6 +29,7 @@ W, H = map(int, A.view_res.split("x"))
 isaacsim.SimulationApp = lambda cfg: _App({**cfg, "width": W, "height": H})
 import run_go2_hospital_mapping as T1                  # noqa: E402  (여기서 Isaac 이 켜진다)
 import viewport_recorder                               # noqa: E402
+import walk_policy as WP                               # noqa: E402
 import numpy as np, omni.usd, omni.kit.commands, torch, omni.graph.core as og  # noqa: E401,E402
 import omni.replicator.core as rep                     # noqa: E402
 from pxr import Gf, UsdLux, UsdPhysics                 # noqa: E402
@@ -61,10 +63,11 @@ class Robot:
     def ready(self):
         n = list(self.art.dof_names); self.s2m = np.array([n.index(j) for j in T1.MODEL_JOINT_NAMES]); self.m2s = np.array([T1.MODEL_JOINT_NAMES.index(j) for j in n])
         self.q0 = T1.MOE_DEFAULT_POS[self.m2s]; self.lim = T1.MOE_EFFORT_LIMITS[self.m2s]
+        self.s2t = np.array([n.index(j) for j in WP.JOINTS]); self.t2s = np.array([WP.JOINTS.index(j) for j in n])      # 팀원 정책의 관절 순서 ↔ 시뮬 순서
 
     def put(self, x, y, yaw):
         c = self.art.get_articulation_controller(); c.set_gains(kps=np.zeros(12, np.float32), kds=np.zeros(12, np.float32)); c.set_max_efforts(self.lim)
-        self.policy = torch.jit.load(str(T1.MIXED_74K_POLICY_PATH), map_location="cpu").eval()
+        self.policy = torch.jit.load(str(T1.MIXED_74K_POLICY_PATH if A.policy == "mixed74k" else WP.path(A.policy)), map_location="cpu").eval()
         self.art.set_world_pose(position=np.array([x, y, 0.42]), orientation=self.quat(yaw)); z = np.zeros(3, np.float32)
         self.art.set_linear_velocity(z); self.art.set_angular_velocity(z); self.art.set_joint_positions(self.q0); self.art.set_joint_velocities(np.zeros(12, np.float32))
         self.act = np.zeros(12, np.float32); self.target = self.q0.copy(); self.step = 0
@@ -82,17 +85,32 @@ class Robot:
         if self.step % 4 == 0:
             pos, quat = self.art.get_world_pose(); g = T1.gravity_from_quat(quat)
             if g[2] > -0.25 or pos[2] < 0.08: return self.fell(pos, self.yaw)
+            c0 = time.perf_counter()
+            if A.policy != "mixed74k": self.team(pos, quat, g, q, qd)
             # 원본은 명령이 0 이 되는 즉시 정책을 끄고 서 있는 자세로 고정한다 → 걷던 중이면 앞으로 넘어진다. 몸이 멈출 때까지는 정책이 걷게 둔다
             still = np.all(np.abs(self.cmd) < 0.04); v = float(np.linalg.norm(self.art.get_linear_velocity()[:2])); self.calm = self.calm + 1 if still and v < 0.15 else (0 if not still or v > 0.3 else self.calm)
-            if still and self.calm >= 15: self.act[:] = 0; self.target = self.q0.copy()
+            if A.policy != "mixed74k": pass
+            elif still and self.calm >= 15: self.act[:] = 0; self.target = self.q0.copy()
             else:
                 w = (quat_to_rot_matrix(quat).T @ self.art.get_angular_velocity()).astype(np.float32)
                 o = np.concatenate([w * 0.25, g, self.cmd * CMD_SCALE, q[self.s2m] - T1.MOE_DEFAULT_POS, qd[self.s2m] * 0.05, self.act]).astype(np.float32)
                 with torch.no_grad(): self.act = np.clip(self.policy(torch.from_numpy(o)[None])[0].numpy(), -10, 10).astype(np.float32)
                 self.target = (T1.MOE_DEFAULT_POS + self.act * 0.25)[self.m2s]
-        self.art.apply_action(ArticulationAction(joint_efforts=np.clip(KP * (self.target - q) - KD * qd, -self.lim, self.lim))); self.step += 1
+            self.ms = (time.perf_counter() - c0) * 1e3
+        tau = np.clip(KP * (self.target - q) - KD * qd, -self.lim, self.lim) if A.policy == "mixed74k" else WP.motor(self.target[self.s2t], q[self.s2t], qd[self.s2t])[self.t2s]
+        self.art.apply_action(ArticulationAction(joint_efforts=tau)); self.step += 1
 
-    yaw = 0.0
+    def team(self, pos, quat, g, q, qd):
+        """팀원 정책 한 걸음. 멈춤 명령에서도 정책이 계속 서 있게 한다 (학습 때와 같음)"""
+        R = quat_to_rot_matrix(quat); scan = None
+        if WP.DIM[A.policy] == 235:
+            from omni.physx import get_physx_scene_query_interface
+            c0 = time.perf_counter(); scan = WP.heights(get_physx_scene_query_interface(), pos, math.atan2(R[1, 0], R[0, 0]), self.path); self.scan_ms = (time.perf_counter() - c0) * 1e3
+        o = WP.observe(R.T @ self.art.get_linear_velocity(), R.T @ self.art.get_angular_velocity(), g, self.cmd, q[self.s2t], qd[self.s2t], self.act, scan)
+        with torch.no_grad(): self.act = np.clip(self.policy(torch.from_numpy(o)[None])[0].numpy(), -10, 10).astype(np.float32)
+        self.target = (WP.Q0 + WP.SCALE * self.act)[self.t2s]
+
+    yaw = 0.0; ms = 0.0; scan_ms = 0.0      # 정책 한 번에 걸린 시간 (관측 만들기 포함), 그중 높이 광선
 
     def read(self):
         self.pos, self.q = self.art.get_world_pose(); self.R = quat_to_rot_matrix(self.q); self.yaw = math.atan2(self.R[1, 0], self.R[0, 0])
@@ -307,7 +325,8 @@ def main():
             elif late < -0.2: w0, s0 = time.time(), now            # 밀린 시간은 따라잡지 않는다
 
 
-try: main()
-except Exception:
-    import traceback; traceback.print_exc(); raise
-finally: app.close()
+if __name__ == "__main__":
+    try: main()
+    except Exception:
+        import traceback; traceback.print_exc(); raise
+    finally: app.close()
