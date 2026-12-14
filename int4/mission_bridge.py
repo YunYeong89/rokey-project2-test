@@ -28,11 +28,12 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data as Q
 from sensor_msgs.msg import Image
 from std_msgs.msg import Bool, String
+from tf2_msgs.msg import TFMessage
 
 BOX = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(",")))
 LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 ap = argparse.ArgumentParser(); ap.add_argument("--min-conf", type=float, default=0.6); ap.add_argument("--min-hits", type=int, default=4); ap.add_argument("--merge", type=float, default=2.0)
-ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--map-hz", type=float, default=1.0); ap.add_argument("--stuck", type=float, default=10.0); ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지"); A, ros = ap.parse_known_args()
+ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--map-hz", type=float, default=1.0); ap.add_argument("--stuck", type=float, default=10.0); ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지"); ap.add_argument("--slam-on", action="store_true", help="robot1 위치를 SLAM 의 map → robot1/odom 으로 고쳐 쓴다"); A, ros = ap.parse_known_args()
 
 
 class Bridge(Node):
@@ -48,6 +49,8 @@ class Bridge(Node):
         sub(Path, "/robot2/plan", lambda m: setattr(self, "plan2", [(p.pose.position.x, p.pose.position.y) for p in m.poses]))
         sub(String, "/mission/state", self.on_state); sub(String, "/detected_people", self.on_people, LATCH); sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
         sub(OccupancyGrid, "/map", lambda m: setattr(self, "map", m), LATCH); sub(Path, "/explorer_path", lambda m: self.mode == "explore" and self.planp.publish(m), LATCH)
+        self.T = (0.0, 0.0, 0.0); self.est = open(os.path.join(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4")), "pose_est.csv"), "a") if A.slam_on else None; self.est_t = -1.0
+        if A.slam_on: sub(TFMessage, "/tf", self.on_tf, 50)
         self.create_timer(1 / A.map_hz, self.relay_map, callback_group=cb); self.create_timer(0.1, self.tick, callback_group=cb); self.create_timer(0.5, self.send_people, callback_group=cb)
         ActionServer(self, NavigateToPose, "/robot1/navigate", execute_callback=self.execute, cancel_callback=lambda _h: CancelResponse.ACCEPT, callback_group=cb); self.set_mode("stop")
         self.nav2 = ActionClient(self, NavigateToPose, "/robot2/nav2_navigate", callback_group=cb); self.cur2 = None
@@ -63,7 +66,14 @@ class Bridge(Node):
         if self.mode != "stop" and self.xy: self.unstick()
 
     def on_odom1(self, m):
-        q = m.pose.pose.orientation; self.xy = (m.pose.pose.position.x, m.pose.pose.position.y); self.yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
+        q, p = m.pose.pose.orientation, m.pose.pose.position; a, b, c = self.T; self.xy = (a + p.x * math.cos(c) - p.y * math.sin(c), b + p.x * math.sin(c) + p.y * math.cos(c)); self.yaw = c + math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
+
+        t = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
+        if self.est and t - self.est_t > 0.2: self.est_t = t; self.est.write(f"{t:.2f},{self.xy[0]:.3f},{self.xy[1]:.3f},{self.yaw:.4f},{p.x:.3f},{p.y:.3f},{a:.3f},{b:.3f},{c:.4f}\n"); self.est.flush()      # SLAM 위치 · 원래 odom · 고침 (trace.csv 의 정답과 비교용)
+
+    def on_tf(self, m):
+        for x in m.transforms:
+            if x.child_frame_id == "robot1/odom" and x.header.frame_id == "map": t, q = x.transform.translation, x.transform.rotation; self.T = (t.x, t.y, 2 * math.atan2(q.z, q.w))
 
     def unstick(self):
         """이동 중인데 A.stuck 초 동안 0.25 m 안에 머물고 돌지도 못하면 잔해에 걸린 것 → 2.5 초 동안 뒤 · 왼뒤 · 오른뒤 · 앞으로 번갈아 힘껏 뺀다"""
