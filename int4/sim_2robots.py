@@ -21,6 +21,8 @@ ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robo
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
 ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선 라이다 /robot1/scan_ray (720줄, 10 Hz). 화면 갱신이 밀려도 빠지는 구간이 없다")
 ap.add_argument("--cam-fov", type=float, default=0.0, help="앞 카메라 가로 시야각 [도]. 0 = 원래 값 (약 87도), 120 = 넓은 렌즈 (E25)")
+ap.add_argument("--rig", default="off", choices=("off", "B1", "B2", "C", "D", "G"), help="사람 찾기 카메라 구성 (E35, percep_rig.py). off = 앞 카메라 1대 그대로, B1/B2/G = 좌우 120도 2대, C = 전방위 어안, D = 앞 카메라를 좌우로 왕복")
+ap.add_argument("--pan", default="60,4", help="--rig D: 좌우 각도 [도], 왕복 주기 [s]"); ap.add_argument("--people-solid", action="store_true", help="사람에게 충돌 모양을 붙인다 (없으면 광선 라이다가 사람을 뚫고 지나간다)")
 A = ap.parse_args()
 sys.path[:0] = [str(HERE), str(SCRIPTS)]; sys.argv = [sys.argv[0]] + (["--headless"] if A.headless else [])
 import isaacsim                                        # noqa: E402
@@ -138,13 +140,33 @@ def graph(cam, lidars):
     def add(name, kind, **kw):
         nodes.append((name, P + kind)); vals.extend((f"{name}.inputs:{k}", v) for k, v in kw.items())
         con.extend([("Tick.outputs:tick", f"{name}.inputs:execIn"), ("Ctx.outputs:context", f"{name}.inputs:context")])
-    rp, f = cam.get_render_product_path(), "robot1/FrontCamera"; c = "/robot1/camera/"      # 주기는 원본과 같다 (깊이 3, RGB 6 프레임 건너뜀)
-    add("Depth", "ROS2CameraHelper", renderProductPath=rp, topicName=c + "depth/image_raw", type="depth", frameId=f, frameSkipCount=3)
-    add("Info", "ROS2CameraInfoHelper", renderProductPath=rp, topicName=c + "camera_info", frameId=f, frameSkipCount=3)
-    if not A.no_rgb: add("Rgb", "ROS2CameraHelper", renderProductPath=rp, topicName=c + "image_raw", type="rgb", frameId=f, frameSkipCount=6)
+    rp, f = cam and cam.get_render_product_path(), "robot1/FrontCamera"; c = "/robot1/camera/"      # 주기는 원본과 같다 (깊이 3, RGB 6 프레임 건너뜀)
+    if cam: add("Depth", "ROS2CameraHelper", renderProductPath=rp, topicName=c + "depth/image_raw", type="depth", frameId=f, frameSkipCount=3)
+    if cam: add("Info", "ROS2CameraInfoHelper", renderProductPath=rp, topicName=c + "camera_info", frameId=f, frameSkipCount=3)
+    if cam and not A.no_rgb: add("Rgb", "ROS2CameraHelper", renderProductPath=rp, topicName=c + "image_raw", type="rgb", frameId=f, frameSkipCount=6)
     for ns, path in lidars.items():
         add("Scan_" + ns, "ROS2RtxLidarHelper", renderProductPath=path, topicName=f"/{ns}/scan", type="laser_scan", frameId=f"{ns}/lidar", resetSimulationTimeOnStop=True, useSystemTime=False)
     og.Controller.edit({"graph_path": "/Int4", "evaluator_name": "execution"}, {K.CREATE_NODES: nodes, K.SET_VALUES: vals, K.CONNECT: con})
+
+
+class Pan:
+    """--rig D: 앞 카메라를 좌우로 천천히 왕복. 그 순간의 방향을 TF robot1/base → robot1/FrontCamera 로 낸다"""
+    def __init__(self, cam): self.cam = cam; self.half, self.T = map(float, A.pan.split(",")); self.yaw = 0.0
+
+    def tick(self, ros, t):
+        a = math.radians(18) / 2; q = lambda y: Ros.mul((math.cos(y / 2), 0, 0, math.sin(y / 2)), (math.cos(a), 0, math.sin(a), 0))  # noqa: E731
+        ros.tfp.publish(ros.TFM(transforms=[ros.tf("robot1/base", "robot1/FrontCamera", (0.32, 0, 0.06), Ros.mul(q(self.yaw), (0.5, -0.5, 0.5, -0.5)), t)]))          # 방금 그린 장면의 방향
+        self.yaw = math.radians(self.half) * math.sin(2 * math.pi * (t + 0.02) / self.T); self.cam.set_local_pose(np.array([0.32, 0, 0.06]), np.array(q(self.yaw)))
+
+
+def solid_people(stage):
+    """사람 캐릭터에는 충돌 모양이 없어 광선 라이다에 안 보이고 로봇이 뚫고 지나간다 (E13) → 보이는 메시 그대로 움직이지 않는 충돌 모양을 붙인다"""
+    from pxr import Usd, UsdGeom; n = 0
+    for p in Usd.PrimRange(stage.GetPrimAtPath("/World/HospitalPeople"), Usd.TraverseInstanceProxies(Usd.PrimAllPrimsPredicate)):
+        if p.IsInstance(): p.SetInstanceable(False)
+    for p in Usd.PrimRange(stage.GetPrimAtPath("/World/HospitalPeople")):
+        if p.IsA(UsdGeom.Mesh): UsdPhysics.CollisionAPI.Apply(p); UsdPhysics.MeshCollisionAPI.Apply(p).CreateApproximationAttr("none"); n += 1
+    print(f"[PEOPLE] 충돌 모양을 붙인 메시 {n} 개", flush=True)
 
 
 class CamGuard:
@@ -193,7 +215,7 @@ class Ros:
         for r in robots: n.create_subscription(Twist, f"/{r.ns}/cmd_vel", lambda m, r=r: self.on_cmd(r, m), 1)
         st = [self.tf(f"{r.ns}/base", f"{r.ns}/lidar", (0, 0, 0.14), (1, 0, 0, 0), 0.0) for r in robots]
         a = math.radians(18) / 2; cam = (math.cos(a), 0, math.sin(a), 0)       # 몸 기준 (+X 앞) 카메라 자세 → 광학 좌표 (Z 앞, X 오른쪽)
-        st.append(self.tf("robot1/base", "robot1/FrontCamera", (0.32, 0, 0.06), self.mul(cam, (0.5, -0.5, 0.5, -0.5)), 0.0)); self.tfs.publish(TFMessage(transforms=st))
+        st.append(self.tf("robot1/base", "robot1/FrontCamera", (0.32, 0, 0.06), self.mul(cam, (0.5, -0.5, 0.5, -0.5)), 0.0)); self.st = [m for m in st if A.rig != "D" or m.child_frame_id != "robot1/FrontCamera"]; self.tfs.publish(TFMessage(transforms=self.st))
 
     @staticmethod
     def mul(a, b):
@@ -253,31 +275,35 @@ def main():
     robots = [Robot(i + 1, tuple(map(float, s.split(",")))) for i, s in enumerate(A.spawns.split(";"))]
     for r in robots: r.build(stage, world, root + "/Isaac/Robots/Unitree/Go2/go2.usd")
     r1, r2 = robots; a = math.radians(18) / 2                      # 카메라 · 전조등 값은 원본 main() 그대로
-    cam = world.scene.add(T1.Camera(prim_path=r1.path + "/base/FrontCamera", name="cam1", frequency=15, resolution=(320, 240), translation=np.array([0.32, 0, 0.06]),
+    two = A.rig in ("B1", "B2", "C", "G"); cam = T1.UsdGeom.Camera.Define(stage, r1.path + "/base/FrontCamera") if two else world.scene.add(T1.Camera(prim_path=r1.path + "/base/FrontCamera", name="cam1", frequency=15, resolution=(320, 240), translation=np.array([0.32, 0, 0.06]),
                                     orientation=np.array([math.cos(a), 0, math.sin(a), 0], np.float32), annotator_device="cpu"))
-    cam.set_clipping_range(0.05, 50.0)
-    for k, v in (("focalLength", 20.955 / 2 / math.tan(math.radians(A.cam_fov) / 2) if A.cam_fov else 11.0), ("horizontalAperture", 20.955), ("verticalAperture", 15.716)): cam.prim.GetAttribute(k).Set(v)
+    if two: cam.AddTranslateOp().Set(Gf.Vec3d(0.32, 0, 0.06)); cam.AddRotateYOp().Set(18.0)          # 렌더하지 않는 빈 자리. 전조등만 원래 자리 · 방향으로 단다
+    else: cam.set_clipping_range(0.05, 50.0)
+    for k, v in () if two else (("focalLength", 20.955 / 2 / math.tan(math.radians(A.cam_fov) / 2) if A.cam_fov else 11.0), ("horizontalAperture", 20.955), ("verticalAperture", 15.716)): cam.prim.GetAttribute(k).Set(v)
     L = UsdLux.SphereLight.Define(stage, r1.path + "/base/FrontCamera/Headlight"); L.CreateRadiusAttr(0.08); L.CreateIntensityAttr(15000.0)
     lid = {}
     for r in robots:
         if (A.lidar1 if r is r1 else A.lidar2) == "ray": continue
         _, p = omni.kit.commands.execute("IsaacSensorCreateRtxLidar", path="/Lidar360", parent=r.path + "/base", config="Slamtec_RPLIDAR_S2E", translation=Gf.Vec3d(0, 0, 0.14))
         lid[r.ns] = rep.create.render_product(str(p.GetPath()), resolution=(128, 128), render_vars=["GenericModelOutput", "RtxSensorMetadata"]).path
-    world.reset(); graph(cam, lid)
-    guard = CamGuard(stage, cam.prim)
+    rig = None
+    if two: import percep_rig; rig = percep_rig.Rig(A.rig, stage, r1.path + "/base")
+    if A.people_solid: solid_people(stage)
+    world.reset(); graph(None if two else cam, lid)
+    guard = CamGuard(stage, cam.prim) if A.rig in ("off",) else None; pan = Pan(cam) if A.rig == "D" else None
     for r in robots: r.ready()
     win2 = SecondWindow(stage) if A.view == "split" and not A.headless else None
     world.add_physics_callback("int4", lambda _dt: [r.physics() for r in robots]); world.play(); world.step(render=True)
     for r in robots: r.read()
     from omni.physx import get_physx_scene_query_interface
-    ros = Ros(robots); sq = get_physx_scene_query_interface()
+    ros = Ros(robots); rig and rig.start(ros); rig and ros.tfs.publish(ros.TFM(transforms=ros.st + [ros.tf("robot1/base", *q, 0.0) for q in rig.tfs()])); sq = get_physx_scene_query_interface()
     tr = csv.writer(open(A.trace, "w", newline="", buffering=1)) if A.trace else None
     if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
     sweeps = {**({"robot2": Sweep(sq, r2, 360)} if A.lidar2 == "ray" else {}), **({"robot1": Sweep(sq, r1, 720, z=0.47, rmax=30.0 if A.lidar1 == "ray" else 12.0)} if A.slam_scan or A.lidar1 == "ray" else {})}; ray_ms = 0.0
     print("[READY] 로봇 2대 준비", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
     while app.is_running():
         world.step(render=True); k += 1
-        if k % 10 == 0: guard.check()
+        if guard and k % 10 == 0: guard.check()
         if not world.is_playing(): continue
         t = sim_t(); now = world.current_time
         for r in robots:
@@ -286,7 +312,7 @@ def main():
             r.cmd[:] = 0.65 * r.cmd + 0.35 * r.want                # 원본과 같은 부드럽게 하기
             if k % 25 == 0 and t - r.last_fall > 3 and r.R[2, 2] > 0.95: r.trail = (r.trail + [(float(r.pos[0]), float(r.pos[1]), r.yaw)])[-6:]
             if tr and k % 10 == 0: tr.writerow([round(time.time(), 2), round(t, 2), r.ns, *[round(float(x), 3) for x in (*r.pos, r.yaw, r.R[2, 2], *r.cmd, *r.v[:2], r.w[2])], r.falls])
-        ros.publish(t)
+        ros.publish(t); rig and rig.tick(t); pan and pan.tick(ros, t)
         c0 = time.perf_counter()
         for ns, sw in sweeps.items():
             o = sw.tick()
