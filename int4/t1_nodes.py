@@ -33,6 +33,23 @@ class Pausable:
 
 if kind == "mapper":
     import lightweight_depth_mapper as M
+
+    if os.environ.get("INT4_MAP"):          # 병원 전체: 원본의 지도 범위 (32 x 20 m) 를 넓힌다. 칸이 6배라 list 대신 array 로 보낸다
+        import array, numpy as np
+        B = list(map(float, os.environ["INT4_MAP"].split(",")))
+
+        class Cells:
+            def __init__(self, a): self.a = a
+            def tolist(self): return array.array("b", self.a.tobytes())
+
+        class Grid(np.ndarray):
+            def ravel(self, *a): return Cells(np.asarray(self).ravel())
+
+        class Mapper(M.LightweightFusion2DMapper):
+            def __init__(self, *a, **k): k.update(x_min=B[0], x_max=B[1], y_min=B[2], y_max=B[3]); super().__init__(*a, **k)
+
+            def _build_occupancy_array(self): g, a, b = super()._build_occupancy_array(); return g.view(Grid), a, b
+        M.LightweightFusion2DMapper = Mapper
 elif kind == "people":
     import go2_hospital_person_mapper as M
 elif kind == "planner":
