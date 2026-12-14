@@ -9,7 +9,9 @@ def off(*_): raise KeyboardInterrupt
 signal.signal(signal.SIGTERM, off); signal.signal(signal.SIGINT, off); L = sys.argv[1]; rclpy.init(); n = rclpy.create_node("e30_log"); C = [0.0]; T, F, Z = [], [], []; last = [-9.0, None]; Q = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 def on(m):
     if C[0] - last[0] < 2: return
-    last[0] = C[0]; g = np.array(m.data, np.int8); last[1] = m.info; T.append(C[0]); F.append(np.packbits((g >= 0) & (g < 90))); Z.append(zlib.compress(g.tobytes(), 1))
+    last[0] = C[0]; g = np.array(m.data, np.int8)
+    if last[1] and (last[1].width, last[1].height) != (m.info.width, m.info.height): T.clear(); F.clear(); Z.clear()          # 켜질 때 지도 크기가 한 번 바뀐다
+    last[1] = m.info; T.append(C[0]); F.append(np.packbits((g >= 0) & (g < 90))); Z.append(zlib.compress(g.tobytes(), 1))
 def done(m):
     if m.data: open(L + "/done.txt", "a").write(f"{C[0]:.2f}\n")
 n.create_subscription(OccupancyGrid, "/map", on, Q); n.create_subscription(Bool, "/planner/explore_done", done, Q); n.create_subscription(Clock, "/clock", lambda m: C.__setitem__(0, m.clock.sec + m.clock.nanosec * 1e-9), 1)
