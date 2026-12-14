@@ -21,6 +21,13 @@ def lidar_depth(cam, r, a0, da, R=None):
     b, h, fl, k = cam.grid; i = np.round((b - a0) / da).astype(int) % len(r); d = np.where(np.isfinite(r) & (r > .2), r, np.inf)[i] / h; z = np.minimum(d, fl) * k; return cv2.resize(np.where(np.isfinite(z) & (z < 60), z, np.nan).astype(np.float32), (cam.w, cam.h), interpolation=cv2.INTER_NEAREST)
 
 
+def floor_cap(cam, z, b):
+    """라이다 높이 (0.47 m) 보다 낮게 누운 사람은 라이다가 위로 지나가 뒤쪽 벽 거리가 나온다 → 박스 아래 끝이 바닥에 닿는 거리보다 멀 수 없게 깊이 그림을 그 자리에서 고친다"""
+    d = cam.rays([(b[0] + b[2]) / 2], [min(b[3], cam.h - 1)])[0]
+    if d[2] > -.03: return
+    t = (FLOOR - cam.at[2]) / d[2] + .15; y0, y1, x0, x1 = (max(0, int(v)) for v in (b[1], b[3] + 1, b[0], b[2] + 1)); p = z[y0:y1, x0:x1]; k = 1.0 if cam.fish else float(d @ cam.R[:, 2]); p[:] = np.where(np.isfinite(p), np.minimum(p, t * k), t * k)
+
+
 def make(Base, yolo):
     class Multi(Base):
         def __init__(self, *a, **k):
@@ -73,6 +80,7 @@ def make(Base, yolo):
         def box(self, r):
             c = self.cam; self.f.write(f"{self.t:.2f},{c.name},frame,,,,,,{self.pan:.1f},\n")
             for b, q in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist()):
+                if self.many and self.lidar: floor_cap(c, self._latest_depth, b)          # 바로 뒤에 원본이 이 그림으로 거리를 잰다
                 y = (b[1] + b[3]) / 2; d = c.rays([b[0], b[2]] if not c.fish else [(b[0] + b[2]) / 2] * 2, [y, y]); e = np.degrees(np.arctan2(d[:, 1], d[:, 0])) + self.pan; self.f.write(f"{self.t:.2f},{c.name},box,{q:.2f}," + ",".join(f"{v:.0f}" for v in b) + f",{e[0]:.1f},{e[1]:.1f}\n")
 
         def _register_person(self, x, y, conf):
