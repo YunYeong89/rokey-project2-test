@@ -15,6 +15,8 @@ cluster_tile: 2.0       # 긴 frontier 를 이 크기로 나눈다 (중심이 �
 
 # 뼈대 그래프
 node_step: 0.6
+close: 3                # 뼈대를 만들기 전에 메울 틈 [0.1 m 칸]
+hole: 0.5               # 이보다 작은 구멍 (벽이 아닌 것) 은 메움 [m2]
 spur: 0.3               # 이보다 짧은 잔가지는 버림
 attach: 3.0             # frontier 칸을 붙일 노드까지 최대 거리
 
@@ -35,6 +37,10 @@ w_max: 0.95
 iso_thr: 0.6
 iso_factor: 0.5
 use_iso: true           # false = 고립 점수 끔 (줄여 보기)
+
+# 길 찾기 (원본 A* 를 뼈대 길 둘레에서만)
+corridor: 1.8           # 뼈대 길 양쪽으로 이만큼
+detour: 1.6             # 둘레 안에 길이 없어 지도 전체에서 찾았을 때, 뼈대 길의 이 배보다 길면 버림
 
 # 목표 고정
 arrive: 0.5

@@ -41,9 +41,10 @@ class Explorer(M.Go2GlobalPlanner):
 
     def _build_cropped_cost_layers(self, m, rx, ry, now):
         """t1_nodes.py 와 같게: 외톨이 벽 점을 지우고, 남쪽 건물 밖 (먼 벽을 지운 장면) 으로 나가지 않게 막는다"""
+        if os.environ.get("INT4_MAP"): self._last_costmap_pub_sim = now      # 병원 전체: RViz 에만 쓰는 /costmap 은 칸이 많아 보내지 않는다
         if m is not self.cleaned: self.cleaned = clean(m)
         L = super()._build_cropped_cost_layers(m, rx, ry, now)
-        if L is not None and ry > -2.4: L[1][:max(0, int((self.b[2] - 0.4 - L[5]) / L[6]))] = True
+        if L is not None and ry > self.b[2] - 0.2: L[1][:max(0, int((self.b[2] - 0.4 - L[5]) / L[6]))] = True
         return L
 
     def _fast(self):
@@ -66,7 +67,7 @@ class Explorer(M.Go2GlobalPlanner):
         self.last = t; self._record_visited(p[0], p[1]); L = self._build_cropped_cost_layers(m, p[0], p[1], t)
         if L is None: self._send("SCAN", []); return
         with self._lock: req = self._pending_request; self._pending_request = None
-        grid, blocked, soft, _near, ox, oy, res = L; st, path = sc.tick(t, p, (grid, blocked, ox, oy, res, self.b), self.eye, org, req, lambda x, y: self._plan_to(blocked, soft, ox, oy, res, p[0], p[1], x, y)); self._send(st, path); self._events(); f, k = sc.f, sc.ms
+        grid, blocked, soft, _near, ox, oy, res = L; st, path = sc.tick(t, p, (grid, blocked, ox, oy, res, self.b), self.eye, org, req, lambda x, y, only: self._plan_to(blocked if only is None else blocked | ~only, soft, ox, oy, res, p[0], p[1], x, y)); self._send(st, path); self._events(); f, k = sc.f, sc.ms
         if "plan" in k and f: self.ft.write(f"{t:.2f},{k['plan']:.1f},{k.get('astar', 0):.1f}," + ",".join(f"{k.get(q, 0):.1f}" for q in ("map", "skeleton", "frontier", "probe")) + f",{len(f.nodes)},{len(f.active)},{len(f.order)},{f.left:.1f},{f.area:.1f}\n"); self.ft.flush()
         if sc.done and not self.said: self.said = True; self.done.publish(Bool(data=True))
         if f is not None and "skeleton" in k: self._markers(f, p)
