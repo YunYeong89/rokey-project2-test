@@ -504,7 +504,7 @@ ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}" ros2 topic echo /go2/person_test/detections
     <td align="center" width="130"><b>배영준</b><br/>(팀장)</td>
     <td>
       <ul>
-        <li>Isaac Sim 병원 재난 씬에서 Go2 두 대를 함께 돌리는 통합 실행 환경 구축 (시뮬레이터 · 노드 · 관제 · 웹을 한 번에 띄우고 죽은 노드 재시작)</li>
+        <li>Isaac Sim 병원 재난 씬에서 Go2 두 대를 함께 돌리는 통합 실행 환경 구축 </li>
         <li>Nav2 · slam_toolbox 비교 실험과 통합 시험 기록</li>
         <li>레포 구조 · 빌드 · 개발 환경 정리</li>
       </ul>
@@ -519,7 +519,7 @@ ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}" ros2 topic echo /go2/person_test/detections
         <li>출동 전 로봇 · 매퍼 초기화와 출동 조건 확인 (지도 · odom · 서버)</li>
         <li>관제 <b>지원 / 취소</b> 판단, 15초 무응답 자동 지원, 보급로봇 출동 · 대기열 · 복귀</li>
         <li>시간 제한 종료와 임무 결과 JSON 저장, 두 로봇 교통 규칙 (양보 · 비켜서기)</li>
-        <li>첫 방 랜덤 + 최단 탐색 동선, GPU 없이 도는 병원 지도 데모 (가짜 라이다 · 매퍼 · 탐지)</li>
+        <li>첫 방 랜덤 + 최단 탐색 동선, GPU 없이 도는 병원 지도 데모</li>
       </ul>
       <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Nav2-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"/> <img src="https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB"/> <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white"/> <img src="https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white"/> <img src="https://img.shields.io/badge/Vitest-6E9F18?style=flat-square&logo=vitest&logoColor=white"/> <img src="https://img.shields.io/badge/rosbridge-22314E?style=flat-square&logo=ros&logoColor=white"/>
     </td>
