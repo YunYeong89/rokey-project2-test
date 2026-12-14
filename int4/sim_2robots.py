@@ -20,6 +20,7 @@ ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace",
 ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
 ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선 라이다 /robot1/scan_ray (720줄, 10 Hz). 화면 갱신이 밀려도 빠지는 구간이 없다")
+ap.add_argument("--cam-fov", type=float, default=0.0, help="앞 카메라 가로 시야각 [도]. 0 = 원래 값 (약 87도), 120 = 넓은 렌즈 (E25)")
 A = ap.parse_args()
 sys.path[:0] = [str(HERE), str(SCRIPTS)]; sys.argv = [sys.argv[0]] + (["--headless"] if A.headless else [])
 import isaacsim                                        # noqa: E402
@@ -255,7 +256,7 @@ def main():
     cam = world.scene.add(T1.Camera(prim_path=r1.path + "/base/FrontCamera", name="cam1", frequency=15, resolution=(320, 240), translation=np.array([0.32, 0, 0.06]),
                                     orientation=np.array([math.cos(a), 0, math.sin(a), 0], np.float32), annotator_device="cpu"))
     cam.set_clipping_range(0.05, 50.0)
-    for k, v in (("focalLength", 11.0), ("horizontalAperture", 20.955), ("verticalAperture", 15.716)): cam.prim.GetAttribute(k).Set(v)
+    for k, v in (("focalLength", 20.955 / 2 / math.tan(math.radians(A.cam_fov) / 2) if A.cam_fov else 11.0), ("horizontalAperture", 20.955), ("verticalAperture", 15.716)): cam.prim.GetAttribute(k).Set(v)
     L = UsdLux.SphereLight.Define(stage, r1.path + "/base/FrontCamera/Headlight"); L.CreateRadiusAttr(0.08); L.CreateIntensityAttr(15000.0)
     lid = {}
     for r in robots:
@@ -307,7 +308,8 @@ def main():
             elif late < -0.2: w0, s0 = time.time(), now            # 밀린 시간은 따라잡지 않는다
 
 
-try: main()
-except Exception:
-    import traceback; traceback.print_exc(); raise
-finally: app.close()
+if __name__ == "__main__":
+    try: main()
+    except Exception:
+        import traceback; traceback.print_exc(); raise
+    finally: app.close()
