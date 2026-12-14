@@ -46,9 +46,29 @@ if kind == "mapper":
             def ravel(self, *a): return Cells(np.asarray(self).ravel())
 
         class Mapper(M.LightweightFusion2DMapper):
-            def __init__(self, *a, **k): k.update(x_min=B[0], x_max=B[1], y_min=B[2], y_max=B[3]); super().__init__(*a, **k)
+            """원본은 칸이 6배가 되면 계산에 밀려 TF 를 늦게 받고, 그때 옛 자세로 스캔을 찍어 벽이 돌아간다.
+            → TF 는 따로 받고, 그 순간의 자세가 없으면 스캔을 버리고, /map 은 로봇 둘레만 다시 계산한다"""
+            def __init__(self, *a, **k):
+                k.update(x_min=B[0], x_max=B[1], y_min=B[2], y_max=B[3], autosave_interval_s=120.0); super().__init__(*a, **k); self.full = None; self.box = None; self.late = 0
+                self._tf_listener.unregister(); self.tfn = M.rclpy.create_node("mapper_tf"); self._tf_listener = M.TransformListener(self._tf_buffer, self.tfn, spin_thread=True)
 
-            def _build_occupancy_array(self): g, a, b = super()._build_occupancy_array(); return g.view(Grid), a, b
+            def _lookup_tf_at(self, target, source, stamp):
+                for _ in range(20):
+                    try: return self._tf_buffer.lookup_transform(target, source, M.Time.from_msg(stamp))
+                    except M.TransformException: time.sleep(0.005)
+                self.late += 1
+                if self.late % 50 == 1: self.get_logger().warning(f"그 순간의 자세가 없어 버린 스캔 · 깊이 {self.late}")
+                return None
+
+            def _mark_self_footprint_free(self, bx, by):
+                super()._mark_self_footprint_free(bx, by); i, j, r = int((by - B[2]) * self._inv_res), int((bx - B[0]) * self._inv_res), int(13.0 * self._inv_res); n = (max(0, i - r), min(self._h, i + r), max(0, j - r), min(self._w, j + r)); o = self.box; self.box = n if o is None else (min(o[0], n[0]), max(o[1], n[1]), min(o[2], n[2]), max(o[3], n[3]))
+
+            def _build_occupancy_array(self):          # _lock 안에서 불린다
+                if self.full is None: self.full = np.full((self._h, self._w), -1, np.int8)
+                if self.box:
+                    q = (slice(*self.box[:2]), slice(*self.box[2:])); self.box = None; ls, ds, ll, dt = self._lidar_seen[q], self._depth_seen[q], self._lidar_lo[q], self._depth_tall_lo[q]; dl = self._depth_lo[q]      # 식은 원본과 같다
+                    hard = (ls & ((ll >= 1.0) | self._wall_latch[q])) | (ds & (dt >= 1.15)); low = ds & (dl >= 1.15) & ~hard; free = ((ls & (ll <= -0.25)) | (ds & (dl <= -0.25))) & ~hard & ~low; g = np.full(ls.shape, -1, np.int8); g[free] = 0; g[low] = 65; g[hard] = 100; self.full[q] = g
+                return self.full.copy().view(Grid), 0, 0
         M.LightweightFusion2DMapper = Mapper
 elif kind == "people":
     import go2_hospital_person_mapper as M
