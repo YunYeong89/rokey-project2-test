@@ -8,7 +8,7 @@
   - planner: 탐색 범위 INT4_BOUNDS (x최소,x최대,y최소,y최대). test1 장면은 먼 벽을 지워 건물 밖으로 나갈 수 있어 남쪽 -5.5 → -2.2, 서쪽 -17.5 → -11.5 (벽 안쪽) 로 좁혔다
   - planner: 지도가 다 차면 카메라가 아직 못 본 곳을 골라 순찰하고, 다 보면 /planner/explore_done 을 낸다
 """
-import json, os, sys
+import json, os, sys, time
 import cv2
 from pathlib import Path
 
@@ -43,7 +43,7 @@ elif kind == "planner":
     class Planner(Pausable, M.Go2GlobalPlanner):
         def __init__(self, *a, **k):
             b = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(","))); k.update(explore_x_bounds=tuple(b[:2]), explore_y_bounds=tuple(b[2:]))
-            super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.big = 0.0; self.wait = 0; self.cleaned = None; self.ppl = []; self.again_seen = set(); self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
+            self.ticks = open(OUT / "legacy_ticks.csv", "a"); super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.big = 0.0; self.wait = 0; self.cleaned = None; self.ppl = []; self.again_seen = set(); self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
 
         def on_gate(self, on):
             if on:          # 다시 시작: 지금 자리에서 새로 고른다 (쉬는 동안 시간 초과로 목표가 버려지지 않게)
@@ -52,7 +52,7 @@ elif kind == "planner":
 
         def _plan_tick(self):
             if not self.enabled: return
-            self._look(); super()._plan_tick()
+            c0 = time.perf_counter(); self._look(); super()._plan_tick(); self.ticks.write(f"{self._now_sec():.2f},{(time.perf_counter() - c0) * 1e3:.1f}\n"); self.ticks.flush()      # 틱당 시간 기록 (비교용, 동작은 그대로)
             if self._in_patrol_mode and self._target not in (None, self.prev):      # 순찰 지점 하나를 고를 때마다 목록을 새로 (방금 본 곳은 빠지게)
                 self.prev = self._target; self.lap += 1; self._patrol_waypoints = [self._target]; self._patrol_idx = 0
             elif self._in_patrol_mode and self._target is None and self._patrol_waypoints: self.tried += self._patrol_waypoints; self._patrol_waypoints = []
