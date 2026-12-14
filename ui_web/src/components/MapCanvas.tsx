@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { MAP_SOURCE_LABEL, type MapSource } from '../config/mapSource'
 import { ROBOT_NAMES, robotStatusText } from '../config/robots'
 import { GOAL_MIN_DRAG_PX, GOAL_WARNING_MS, TOPICS } from '../config/rosNames'
 import {
@@ -13,6 +14,7 @@ interface Props {
   store: AresStore
   /** 목표 지정이 끝났을 때 (마우스를 뗐을 때) 호출. false 면 발행 안 함 (벽 등) → 지정 모드 유지 */
   onGoal: (goal: GoalPose) => boolean
+  onMapSource: (source: MapSource) => void
 }
 
 /**
@@ -20,7 +22,7 @@ interface Props {
  * 기본 모드: 왼쪽 드래그 = 지도 이동. "목표 지정" 모드 (버튼 또는 G 키): 클릭 = 목표 위치,
  * 누른 채 끌기 = 방향. 오른쪽·가운데 버튼 드래그는 어느 모드에서나 지도 이동. 휠 = 확대/축소.
  */
-export function MapCanvas({ store, onGoal }: Props) {
+export function MapCanvas({ store, onGoal, onMapSource }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const view = useRef<View>({ scale: 1, offsetX: 0, offsetY: 0 })
@@ -200,7 +202,7 @@ export function MapCanvas({ store, onGoal }: Props) {
           }}
         />
 
-        {!store.map && <div className="map-empty">지도 수신 대기 중 · 1 m 격자</div>}
+        {!store.map && <div className="map-empty">{store.mapSource === 'slam' ? 'SLAM 지도 수신 대기 중 · --slam shadow 로 켰는지 확인' : '지도 수신 대기 중 · 1 m 격자'}</div>}
         {warningOn && <div className="map-warning" role="alert">{warning.text}</div>}
 
         <div className="map-status-stack">
@@ -245,6 +247,12 @@ export function MapCanvas({ store, onGoal }: Props) {
         )}
 
         <div className="map-controls" role="group" aria-label="지도 보기">
+          {(['mapper', 'slam'] as const).map((id) => (
+            <button key={id} className={`goal ${store.mapSource === id ? 'on' : ''}`} aria-pressed={store.mapSource === id}
+              title={id === 'slam' ? 'slam_toolbox 지도 (/slam/map) · 보기만 바뀐다' : '로봇이 쓰는 지도 (/map)'}
+              onClick={() => onMapSource(id)}>{MAP_SOURCE_LABEL[id]}</button>
+          ))}
+          <span className="sep" />
           <button className={`goal ${goalMode ? 'on' : ''}`} aria-pressed={goalMode}
             title={`정찰로봇 목표 지정 (${TOPICS.robot1Goal.name}) · 단축키 G`}
             onClick={() => (goalMode ? cancelGoal() : setGoalMode(true))}>

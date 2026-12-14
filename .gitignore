@@ -17,6 +17,7 @@ venv/
 *.db3
 *.mcap
 *.csv
+isaacpjt/data/nova_carter_mapping/
 
 # Large ML weights & media (use Git LFS or external storage)
 *.pt
@@ -39,10 +40,11 @@ Collected_*/
 *.swp
 *~
 
-# ares_planning 시뮬레이션 결과 그림
-sim_plan_follow.png
-
-# Web UI (ui_web)
+# Web UI (ui_web, from main)
 node_modules/
 dist/
 *.local
+sim_plan_follow.png
+
+# int4 실행 결과
+int4/out/

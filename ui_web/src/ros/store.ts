@@ -1,3 +1,4 @@
+import { resolveMapSource, type MapSource } from '../config/mapSource'
 import { useEffect, useState } from 'react'
 import { ROBOT_NAMES } from '../config/robots'
 import { ODOM_TIMEOUT_MS, VICTIM_MATCH_DIST_M } from '../config/rosNames'
@@ -103,6 +104,7 @@ const MAX_LOG = 500
 export class AresStore {
   conn = { status: 'connecting' as ConnStatus, url: '', attempt: 0 }
   map: MapData | null = null
+  mapSource: MapSource = resolveMapSource(typeof window === 'undefined' ? '' : window.location.search)
   robots: Record<RobotId, RobotState> = { 1: newRobot(), 2: newRobot() }
   readonly tracker = new VictimTracker(VICTIM_MATCH_DIST_M)
   missionState: string | null = null

@@ -28,7 +28,8 @@ export default function App() {
       <TopBar store={store} onConnect={reconnect} />
       <CandidateAlert store={store} onDecide={(id, d) => client.confirmVictim(id, d)} />
       <main className="main">
-        <MapCanvas store={store} onGoal={(g) => client.publishGoal(g)} />
+        <MapCanvas store={store} onGoal={(g) => client.publishGoal(g)}
+          onMapSource={(m) => client.setMapSource(m)} />
         <aside className="side">
           <MissionPanel store={store} onCall={(k) => client.callTrigger(k)} />
           <RobotsPanel store={store} onCall={(k) => client.callTrigger(k)} />
