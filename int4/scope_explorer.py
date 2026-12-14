@@ -17,11 +17,16 @@ from clean_map import clean  # noqa: E402
 from geometry_msgs.msg import Point  # noqa: E402
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor  # noqa: E402
 from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
+from rclpy.time import Time  # noqa: E402
+from body_aim import unseen  # noqa: E402
 from std_msgs.msg import Bool, ColorRGBA, String  # noqa: E402
 from visualization_msgs.msg import Marker, MarkerArray  # noqa: E402
 
 LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL); OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))); STATE = dict(ACTIVE="ACTIVE", TURN_L="DEAD_END_LEFT", TURN_R="DEAD_END_RIGHT", HOLD="DONE", DONE="DONE", SCAN="SCAN")
 _astar = M.astar_2d; M.astar_2d = lambda b, c, s, g, max_expansions=400000: _astar(b, c, s, g, max_expansions)      # t1_nodes.py 와 같은 한도
+
+
+KIND = os.environ.get("INT4_PERCEP", "")
 
 
 class Explorer(M.Go2GlobalPlanner):
@@ -59,7 +64,13 @@ class Explorer(M.Go2GlobalPlanner):
         if not turning and t - self.last < self.c["tick"] - 0.02: return
         i = m.info; res = i.resolution; org = (i.origin.position.x, i.origin.position.y, res); full = np.asarray(m.data, np.int8).reshape(i.height, i.width)
         if self.eye is None or self.eye.shape != full.shape: self.eye = np.zeros(full.shape, bool)
-        S.look(self.eye, full, *org, p, self.c["half_fov"], self.c["cam_range"])
+        S.look(self.eye, full, *org, (p[0], p[1], p[2] + self._pan()), self.c["half_fov"], self.c["cam_range"])
+        if KIND == "E" and not turning:          # 걸으면서 안 본 쪽으로 몸을 돌린다 (body_aim.py)
+            from std_msgs.msg import Float32MultiArray
+            if not hasattr(self, "aimp"): self.aimp = self.create_publisher(Float32MultiArray, "/robot1/body_aim", 2)
+            g = unseen(full, self.eye, *org, p, self.c["half_fov"])
+            if g is not None: self.aim = (g, t)
+            if hasattr(self, "aim") and t - self.aim[1] < 1.0: self.aimp.publish(Float32MultiArray(data=[self.aim[0]]))
         if turning:
             st, _ = sc.turn(t, p)
             if sc.goal["phase"] == "seen": sc.after_look(t, org)
@@ -72,6 +83,12 @@ class Explorer(M.Go2GlobalPlanner):
         if sc.done and not self.said: self.said = True; self.done.publish(Bool(data=True))
         if f is not None and "skeleton" in k: self._markers(f, p)
         if f is not None and t - self.shot >= 10: self.shot = t; a = (f, sc.goal and dict(sc.goal), list(sc.path), p, list(self._visited_pts), [(q["map_x"], q["map_y"]) for q in self.ppl]); threading.Thread(target=lambda: cv2.imwrite(str(OUT / f"scope/{t:06.1f}.png"), S.draw(*a)), daemon=True).start()
+
+    def _pan(self):
+        """E35 의 D: 돌아가는 카메라가 지금 보는 방향 (몸 기준 rad). 나머지 구성은 0"""
+        if KIND != "D": return 0.0
+        try: q = self._tf_buffer.lookup_transform(self._base_frame, "robot1/FrontCamera", Time()).transform.rotation; return float(np.arctan2(2 * (q.y * q.z - q.x * q.w), 2 * (q.x * q.z + q.y * q.w)))
+        except Exception: return 0.0
 
     def _send(self, st, path):
         if st != "ACTIVE": path = []

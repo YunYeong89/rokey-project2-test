@@ -16,7 +16,7 @@ from sensor_msgs.msg import CameraInfo, Image, LaserScan
 from geometry_msgs.msg import TransformStamped
 from tf2_msgs.msg import TFMessage
 
-ap = argparse.ArgumentParser(); ap.add_argument("--radius", type=float, default=0.5); ap.add_argument("--floor", type=float, default=0.3, help="라이다 점의 실제 높이가 이보다 낮으면 바닥 · 낮은 잔해 → 벽으로 쓰지 않는다 [m]"); ap.add_argument("--flat", nargs="*", default=[], help="늘 수평인 가상 라이다를 쓰는 로봇"); ap.add_argument("--slam", action="store_true"); a, ros = ap.parse_known_args()
+ap = argparse.ArgumentParser(); ap.add_argument("--radius", type=float, default=0.5); ap.add_argument("--floor", type=float, default=0.3, help="라이다 점의 실제 높이가 이보다 낮으면 바닥 · 낮은 잔해 → 벽으로 쓰지 않는다 [m]"); ap.add_argument("--flat", nargs="*", default=[], help="늘 수평인 가상 라이다를 쓰는 로봇"); ap.add_argument("--slam", action="store_true"); ap.add_argument("--rig", default="off", help="E35: 여러 카메라의 깊이를 원래 앞 카메라 자리의 120도 깊이 한 장으로 합쳐 /robot1/camera/depth/image_raw 로 낸다"); a, ros = ap.parse_known_args()
 rclpy.init(args=ros); n = rclpy.create_node("robot_filter"); FAR = 12.0; P = {"robot1": deque(maxlen=60), "robot2": deque(maxlen=60)}; K = []
 sec = lambda s: s.sec + s.nanosec * 1e-9  # noqa: E731
 A = math.radians(18); C_B = np.array([[0, -math.sin(A), math.cos(A)], [-1, 0, 0], [0, -math.cos(A), -math.sin(A)]], np.float32)     # 카메라 광학 → 몸 (아래로 18도)
@@ -61,5 +61,18 @@ tp = n.create_publisher(TFMessage, "/tf", 20) if a.slam else None
 for ns in P: n.create_subscription(Odometry, f"/{ns}/odom", lambda m, ns=ns: odom(ns, m), Q); n.create_subscription(LaserScan, f"/{ns}/scan", lambda m, ns=ns: scan(ns, m), Q)
 if a.slam: n.create_subscription(LaserScan, "/robot1/scan" if "robot1" in a.flat else "/robot1/scan_ray", ray, Q)
 n.create_subscription(CameraInfo, "/robot1/camera/camera_info", lambda m: K.__setitem__(slice(None), [m.k[0], m.k[4], m.k[2], m.k[5]]), Q); n.create_subscription(Image, "/robot1/camera/depth/image_raw", depth, Q)
+if a.rig[0] in "BGC":          # B1 B2 G: 왼쪽 + 오른쪽 (더 가까운 값), C: 어안
+    import camrig as CR, cv2
+    SRC = [CR.FISH] if a.rig[0] == "C" else [CR.LEFT, CR.RIGHT]; LUT = {c.name: CR.lut(c, CR.FRONT) for c in SRC}; Z = {}; F = CR.FRONT; rp, ip = n.create_publisher(Image, "/robot1/camera/depth/image_raw", 2), n.create_publisher(CameraInfo, "/robot1/camera/camera_info", 2)
+
+    def merge(name, m):
+        u, v, k = LUT[name]; d = np.frombuffer(m.data, np.float32).reshape(m.height, m.width); t = sec(m.header.stamp); Z[name] = (t, np.where(u >= 0, cv2.remap(np.where(np.isfinite(d), d, 99.0).astype(np.float32), u, v, cv2.INTER_NEAREST) * k, np.inf)); z = np.minimum.reduce([q for s_, q in Z.values() if t - s_ < 0.4]); z = np.where(np.isfinite(z) & (z < 60), z, np.inf).astype(np.float32)
+        o = Image(); o.header.stamp = m.header.stamp; o.header.frame_id = "robot1/FrontCamera"; o.width, o.height, o.encoding, o.step = F.w, F.h, "32FC1", 4 * F.w; o.data = z.tobytes(); i = CameraInfo(); i.header = o.header; i.width, i.height = F.w, F.h; i.k = [F.f, 0., F.cx, 0., F.f, F.cy, 0., 0., 1.]; ip.publish(i); rp.publish(o)
+    for c in SRC: n.create_subscription(Image, f"/robot1/cam_{c.name}/depth", lambda m, c=c: merge(c.name, m), Q)
+if a.rig == "D":          # 돌아가는 앞 카메라: robot2 를 지울 때 그 순간의 방향을 쓴다
+    def pan(m):
+        for q in m.transforms:
+            if q.child_frame_id == "robot1/FrontCamera": C_B[:] = rot(q.transform.rotation)
+    n.create_subscription(TFMessage, "/tf", pan, 20)
 try: rclpy.spin(n)
 except KeyboardInterrupt: pass

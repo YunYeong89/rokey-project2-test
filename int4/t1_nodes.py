@@ -127,6 +127,7 @@ elif kind == "people":
     if "--imgsz" in sys.argv:           # 원본은 imgsz=416 으로 고정되어 있다
         k = sys.argv.index("--imgsz"); SZ = int(sys.argv[k + 1]); del sys.argv[k:k + 2]
         import ultralytics; _pred = ultralytics.YOLO.predict; ultralytics.YOLO.predict = lambda self, *a, **q: _pred(self, *a, **{**q, "imgsz": SZ})
+    if os.environ.get("INT4_PERCEP"): import ultralytics as _U, people_multi; M.HospitalPersonMapper = people_multi.make(M.HospitalPersonMapper, _U.YOLO)          # E35
 elif kind == "planner":
     import go2_global_planner as M
 
@@ -199,7 +200,22 @@ elif kind == "controller":
     import go2_local_controller as M
 
     class Controller(Pausable, M.Go2LocalController):
-        def __init__(self, *a, **k): super().__init__(*a, **k); self._gate()
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k); self._gate(); self.aim = (0.0, -9.0); self.drive = False
+            if os.environ.get("INT4_PERCEP", "") in ("E", "F"): from std_msgs.msg import Float32MultiArray; self.create_subscription(Float32MultiArray, "/robot1/body_aim", lambda m: setattr(self, "aim", (m.data[0], self._now_sec())), 2)
+
+        def _evaluate_dwa_headings(self, *a):
+            o = super()._evaluate_dwa_headings(*a); self.drive = o[1] >= 0.50; self.free = o[1]; return o          # 이 뒤에 오는 명령은 보통 주행
+
+        def _publish_cmd(self, vx, wz, vy=0.0):
+            """E35 의 E · F: 가는 방향은 그대로 두고 몸을 aim 쪽으로 최대 60도 돌린다 (옆걸음)"""
+            d, self.drive = self.drive, False; now = self._now_sec()
+            if d and now - self.aim[1] < 0.5:
+                p = self._get_robot_pose(); th = self._prev_best_theta; wr = lambda a: M.math.atan2(M.math.sin(a), M.math.cos(a))  # noqa: E731
+                if p:
+                    off = max(-1.05, min(1.05, wr(self.aim[0] - p[2] - th))); v = min(0.55, max(0.30, 0.72 * self.free)); vx, vy = v * M.math.cos(th), v * M.math.sin(th); _, L, R, _ = self._lidar_clr          # off: 가는 방향에서 몸을 얼마나 돌려 둘까
+                    vy = 0.0 if (vy > 0 and L < 0.42) or (vy < 0 and R < 0.42) else max(-0.5, min(0.5, vy)); wz = max(-0.95, min(0.95, 1.4 * (th + off)))
+            super()._publish_cmd(vx, wz, vy)
 
         def _control_tick(self):
             if not self.enabled:
