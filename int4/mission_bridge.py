@@ -12,7 +12,7 @@
    /robot2/navigate 도 여기서 받아 Nav2 (/robot2/nav2_navigate) 로 넘긴다: 목표가 가구 틈이면 몸이 들어가는 가장 가까운 자리로 바꾼다.
 4) /map → /map_web (1 Hz, Nav2 · 관제용), /map_ui (5초, 웹용). /explorer_path → /robot1/plan (웹 경로 표시)
 """
-import argparse, json, math, os, threading, time
+import array, argparse, json, math, os, threading, time
 from collections import deque
 import cv2, numpy as np, rclpy
 from action_msgs.msg import GoalStatus
@@ -26,13 +26,14 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data as Q
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import Image, LaserScan
 from std_msgs.msg import Bool, String
+from tf2_msgs.msg import TFMessage
 
 BOX = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(",")))
 LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 ap = argparse.ArgumentParser(); ap.add_argument("--min-conf", type=float, default=0.6); ap.add_argument("--min-hits", type=int, default=4); ap.add_argument("--merge", type=float, default=2.0)
-ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--map-hz", type=float, default=1.0); ap.add_argument("--stuck", type=float, default=10.0); ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지"); A, ros = ap.parse_known_args()
+ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--map-hz", type=float, default=1.0); ap.add_argument("--stuck", type=float, default=10.0); ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지"); ap.add_argument("--home2", type=float, nargs=2, default=[8.0, -1.6], help="robot2 기지"); ap.add_argument("--slam-on", action="store_true", help="robot1 위치를 SLAM 의 map → robot1/odom 으로 고쳐 쓴다"); A, ros = ap.parse_known_args()
 
 
 class Bridge(Node):
@@ -48,8 +49,13 @@ class Bridge(Node):
         sub(Path, "/robot2/plan", lambda m: setattr(self, "plan2", [(p.pose.position.x, p.pose.position.y) for p in m.poses]))
         sub(String, "/mission/state", self.on_state); sub(String, "/detected_people", self.on_people, LATCH); sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
         sub(OccupancyGrid, "/map", lambda m: setattr(self, "map", m), LATCH); sub(Path, "/explorer_path", lambda m: self.mode == "explore" and self.planp.publish(m), LATCH)
+        self.T = (0.0, 0.0, 0.0); self.est = open(os.path.join(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4")), "pose_est.csv"), "a") if A.slam_on else None; self.est_t = -1.0
+        if A.slam_on: sub(TFMessage, "/tf", self.on_tf, 50)
         self.create_timer(1 / A.map_hz, self.relay_map, callback_group=cb); self.create_timer(0.1, self.tick, callback_group=cb); self.create_timer(0.5, self.send_people, callback_group=cb)
         ActionServer(self, NavigateToPose, "/robot1/navigate", execute_callback=self.execute, cancel_callback=lambda _h: CancelResponse.ACCEPT, callback_group=cb); self.set_mode("stop")
+        # 복귀 보장용 (go_home): 로봇마다 자리 · 방향 · 라이다 · 지나온 자리 (0.3 m 마다) · 명령
+        self.bot = {k: dict(xy=None, yaw=0.0, scan=None, way=[], cmd=c) for k, c in ((1, self.cmd), (2, self.create_publisher(Twist, "/robot2/cmd_vel", 1)))}; sub(Odometry, "/robot2/odom", self.on_odom2, Q)
+        for k in (1, 2): sub(LaserScan, f"/robot{k}/scan_nav", lambda m, k=k: self.bot[k].update(scan=m), Q)
         self.nav2 = ActionClient(self, NavigateToPose, "/robot2/nav2_navigate", callback_group=cb); self.cur2 = None
         ActionServer(self, NavigateToPose, "/robot2/navigate", execute_callback=self.execute2, cancel_callback=lambda _h: CancelResponse.ACCEPT, callback_group=cb)
 
@@ -63,7 +69,59 @@ class Bridge(Node):
         if self.mode != "stop" and self.xy: self.unstick()
 
     def on_odom1(self, m):
-        q = m.pose.pose.orientation; self.xy = (m.pose.pose.position.x, m.pose.pose.position.y); self.yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
+        q, p = m.pose.pose.orientation, m.pose.pose.position; a, b, c = self.T; self.xy = (a + p.x * math.cos(c) - p.y * math.sin(c), b + p.x * math.sin(c) + p.y * math.cos(c)); self.yaw = c + math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
+
+        self.note(1, self.xy, self.yaw); t = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
+        if self.est and t - self.est_t > 0.2: self.est_t = t; self.est.write(f"{t:.2f},{self.xy[0]:.3f},{self.xy[1]:.3f},{self.yaw:.4f},{p.x:.3f},{p.y:.3f},{a:.3f},{b:.3f},{c:.4f}\n"); self.est.flush()      # SLAM 위치 · 원래 odom · 고침 (trace.csv 의 정답과 비교용)
+
+    def on_odom2(self, m):
+        q, p = m.pose.pose.orientation, m.pose.pose.position; self.note(2, (p.x, p.y), math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2)))
+
+    def note(self, k, xy, yaw):
+        b = self.bot[k]; b["xy"], b["yaw"] = xy, yaw
+        if not b["way"] or math.dist(xy, b["way"][-1]) > 0.3: b["way"].append(xy)
+
+    def go_home(self, k, client, h, alive):
+        """기지 복귀는 포기하지 않는다: Nav2 가 실패하거나 12초 동안 0.3 m 도 못 가면 몸을 직접 빼고 처음부터 다시. 새 목표 · 취소 (정지 단추) 가 올 때만 그만둔다"""
+        b = self.bot[k]; n = 0
+        while alive() and rclpy.ok():
+            seen = [time.time(), b["xy"]]
+
+            def going():
+                if seen[1] is None or b["xy"] and math.dist(b["xy"], seen[1]) > 0.3: seen[:] = [time.time(), b["xy"]]
+                return alive() and time.time() - seen[0] < 12.0
+            if self.forward(client, h, going):
+                if n: self.get_logger().info(f"robot{k} 복귀 성공 ({n}번 실패한 뒤)")
+                return True
+            if not alive(): break
+            n += 1; self.break_free(k, n, alive)
+        return False
+
+    def break_free(self, k, n, alive):
+        """Nav2 는 몸 둘레 네모가 물건에 닿아 있으면 어느 쪽으로도 안 움직인다 → 충돌 검사 없이 라이다로 빈 쪽을 골라 옆걸음 · 뒷걸음으로 나온다.
+        3번째마다는 왔던 길 (실제로 지나온 자리) 을 되짚어 나온다. 여러 번 실패할수록 더 멀리, 더 세게"""
+        b = self.bot[k]; x, y = b["xy"]; far = min(0.5 + 0.2 * n, 1.5); v = min(0.4 + 0.05 * n, 0.6); way = b["way"]; back = next((i for i in range(len(way) - 1, -1, -1) if math.dist(way[i], (x, y)) > 0.8), 0)
+
+        def walk(t, stop, sec):          # 지도 방향 t 로 걷는다 (몸은 돌리지 않음)
+            t0 = time.time()
+            while time.time() - t0 < sec and alive() and not stop():
+                a = t() - b["yaw"]; m = Twist(); m.linear.x, m.linear.y = v * math.cos(a), max(-0.45, min(0.45, v * math.sin(a))); b["cmd"].publish(m); time.sleep(0.05)
+            b["cmd"].publish(Twist())
+        if n % 3 == 0 and way:
+            how = "왔던 길 되짚기"; i = back; end = time.time() + 12
+            while i >= 0 and time.time() < end and alive() and math.dist(b["xy"], (x, y)) < 1.0 + 0.5 * n / 3: q = way[i]; walk(lambda: math.atan2(q[1] - b["xy"][1], q[0] - b["xy"][0]), lambda: math.dist(b["xy"], q) < 0.15, 2.5); i -= 1
+        else:
+            best = []; m = b["scan"]; P = np.zeros((0, 2))
+            if m: R = np.array(m.ranges, np.float32); A_ = m.angle_min + np.arange(len(R)) * m.angle_increment; ok = np.isfinite(R) & (R > 0.15) & (R < 4); P = np.stack((R[ok] * np.cos(A_[ok]), R[ok] * np.sin(A_[ok])), 1)
+            home = math.atan2(way[back][1] - y, way[back][0] - x) if way else b["yaw"] + math.pi
+            for a in np.arange(16) * math.pi / 8:          # 몸 기준 16방향: 폭 0.56 m 길이 얼마나 비었나. 왔던 쪽이면 덤
+                u = np.array((math.cos(a), math.sin(a))); f = P @ u; s = np.abs(P @ np.array((-u[1], u[0]))); hit = f[(f > 0.05) & (s < 0.28)]; free = min(float(hit.min()) if len(hit) else 4.0, 2.0) - 0.3; best.append((free + 0.5 * math.cos(a + b["yaw"] - home), a + b["yaw"], free))
+            best.sort(reverse=True); pick = best[0] if n < 2 else best[min((n - 1) * 2 % 7, len(best) - 1)]; how = f"라이다로 빈 쪽 {math.degrees(pick[1]) % 360:.0f}도 ({max(pick[2], 0):.1f} m 빔)"; walk(lambda: pick[1], lambda: math.dist(b["xy"], (x, y)) > far, far / v + 1.5)
+        self.get_logger().warn(f"robot{k} 복귀 {n}번째 실패, ({x:.2f}, {y:.2f}) → {how}, {math.dist(b['xy'], (x, y)):.2f} m 빠져나옴 → 다시 복귀"); time.sleep(0.5)
+
+    def on_tf(self, m):
+        for x in m.transforms:
+            if x.child_frame_id == "robot1/odom" and x.header.frame_id == "map": t, q = x.transform.translation, x.transform.rotation; self.T = (t.x, t.y, 2 * math.atan2(q.z, q.w))
 
     def unstick(self):
         """이동 중인데 A.stuck 초 동안 0.25 m 안에 머물고 돌지도 못하면 잔해에 걸린 것 → 2.5 초 동안 뒤 · 왼뒤 · 오른뒤 · 앞으로 번갈아 힘껏 뺀다"""
@@ -80,11 +138,18 @@ class Bridge(Node):
         if self.map is not None:
             m, self.map = clean(self.map), None; self.grid = m; self.mapp.publish(m); a = np.array(m.data, np.int8) >= 0; t = time.time()
             # 웹용 (/map_ui): 5초에 한 번, 본 넓이가 1 m2 넘게 바뀌었을 때만 (웹이 받을 때마다 이벤트 한 줄을 남긴다). 웹은 map_load_time 이 같으면 같은 지도로 보고 다시 그리지 않는다
-            if self.ui is None or (t - self.ui[0] > 5 and (a.size != self.ui[1].size or np.count_nonzero(a != self.ui[1]) * m.info.resolution ** 2 > 1)): self.ui = (t, a); m.info.map_load_time = self.get_clock().now().to_msg(); self.uip.publish(m)
+            if self.ui is None or (t - self.ui[0] > 5 and (a.size != self.ui[1].size or np.count_nonzero(a != self.ui[1]) * m.info.resolution ** 2 > 1)): self.ui = (t, a); self.uip.publish(self.small(m))
+
+    def small(self, m):
+        """병원 전체 지도 (157만 칸) 는 웹으로 보내기에 크다 → 2 x 2 칸을 하나로 (벽이 하나라도 있으면 벽)"""
+        m.info.map_load_time = self.get_clock().now().to_msg()
+        if m.info.width * m.info.height < 600000: return m
+        a = np.array(m.data, np.int8).reshape(m.info.height, m.info.width); h, w = (v // 2 * 2 for v in a.shape); a = a[:h, :w].reshape(h // 2, 2, w // 2, 2).max((1, 3)); u = OccupancyGrid(); u.header = m.header; u.info.map_load_time = m.info.map_load_time; u.info.origin = m.info.origin
+        u.info.resolution = m.info.resolution * 2; u.info.width, u.info.height = w // 2, h // 2; u.data = array.array("b", a.tobytes()); return u
 
     def execute(self, h):
         me = object(); self.me = me; p = h.request.pose.pose.position; res = NavigateToPose.Result(); alive = lambda: self.me is me and not h.is_cancel_requested  # noqa: E731
-        explore = p.x < -40; self.get_logger().info(f"목표 ({p.x:.1f}, {p.y:.1f}) → " + ("자율 탐색" if explore else "Nav2")); ok = False
+        explore = p.x < -40 and p.y < -40; self.get_logger().info(f"목표 ({p.x:.1f}, {p.y:.1f}) → " + ("자율 탐색" if explore else "Nav2")); ok = False
         if explore:
             start = self.xy; self.set_mode("explore")
             while alive() and rclpy.ok():
@@ -97,7 +162,7 @@ class Bridge(Node):
                 s = self.aside()
                 if s: self.get_logger().info(f"비켜설 자리를 보급로봇 길 밖으로: ({p.x:.1f}, {p.y:.1f}) → ({s[0]:.1f}, {s[1]:.1f})"); p.x, p.y = s
             self.set_mode("nav")
-            ok = self.forward(self.nav, h, alive)
+            ok = self.go_home(1, self.nav, h, alive) if math.dist((p.x, p.y), A.home) < 0.4 else self.forward(self.nav, h, alive)
         if self.me is me and not (explore and ok and p.x > -50.5): self.set_mode("stop")          # 첫 탐색 목표는 바로 다음 목표로 이어진다
         if ok: h.succeed()
         elif h.is_cancel_requested: h.canceled()
@@ -117,10 +182,11 @@ class Bridge(Node):
         g.cancel_goal_async(); return False
 
     def execute2(self, h):
-        me = object(); self.cur2 = me; p = h.request.pose.pose.position; s = self.fit(p.x, p.y); res = NavigateToPose.Result()
+        me = object(); self.cur2 = me; p = h.request.pose.pose.position; s = self.fit(p.x, p.y); res = NavigateToPose.Result(); home = math.dist((p.x, p.y), A.home2) < 0.4
         if s:
             v = min((math.dist(q, (p.x, p.y)), math.dist(q, s)) for _i, q in self.sent)[1] if self.sent else 0; self.get_logger().info(f"보급로봇 목표 ({p.x:.1f}, {p.y:.1f}) 는 몸이 안 들어가는 틈 → ({s[0]:.1f}, {s[1]:.1f}), 요구조자까지 {v:.1f} m"); p.x, p.y = s
-        ok = self.forward(self.nav2, h, lambda: self.cur2 is me and not h.is_cancel_requested)
+        alive = lambda: self.cur2 is me and not h.is_cancel_requested  # noqa: E731
+        ok = self.go_home(2, self.nav2, h, alive) if home else self.forward(self.nav2, h, alive)
         h.succeed() if ok else h.canceled() if h.is_cancel_requested else h.abort(); return res
 
     def fit(self, x, y, need=0.45):

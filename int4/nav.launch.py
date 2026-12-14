@@ -28,7 +28,7 @@ def setup(ctx):
         out.append(Node(package="nav2_lifecycle_manager", executable="lifecycle_manager", name="lifecycle_manager_nav", namespace=ns, output="screen", parameters=[{**SIM, "autostart": True, "node_names": names, "attempt_respawn_reconnection": True}]))
     out.append(Node(package="tf2_ros", executable="static_transform_publisher", name="map_to_robot2_odom", arguments=["--frame-id", "map", "--child-frame-id", "robot2/odom"], parameters=[SIM]))
     if lc("mission") == "true":
-        out += [Node(package="ares_mission", executable="mission_fsm", name="mission_fsm", output="screen", parameters=[lc("config"), {**SIM, "map_topic": "/map_web", "time_limit_s": float(lc("time_limit"))}]),
+        out += [Node(package="ares_mission", executable="mission_fsm", name="mission_fsm", output="screen", parameters=[lc("config"), {**SIM, "map_topic": "/map_web", "time_limit_s": float(lc("time_limit")) or 1e9}]),
                 Node(package="ares_mission", executable="robot_task_server", name="robot_task_server", output="screen", parameters=[SIM])]
     if lc("rosbridge") == "true":       # 웹은 /map 을 구독한다 → 이 묶음에서만 천천히 오는 지도 (/map_ui) 로 바꿔 준다 (웹 코드는 그대로)
         out.append(GroupAction([SetRemap("/map", "/map_ui"), IncludeLaunchDescription(AnyLaunchDescriptionSource(os.path.join(share("rosbridge_server"), "launch", "rosbridge_websocket_launch.xml")), launch_arguments={"port": lc("port"), "use_sim_time": "true"}.items())]))
@@ -37,4 +37,4 @@ def setup(ctx):
 
 def generate_launch_description():
     A = DeclareLaunchArgument
-    return LaunchDescription([A("mission", default_value="true"), A("rosbridge", default_value="true"), A("port", default_value="9090"), A("time_limit", default_value="600.0"), A("config", default_value=os.path.join(C, "mission_int4.yaml")), OpaqueFunction(function=setup)])
+    return LaunchDescription([A("mission", default_value="true"), A("rosbridge", default_value="true"), A("port", default_value="9090"), A("time_limit", default_value="0", description="임무 제한 시간 [s]. 0 = 제한 없음 (mission_fsm 은 0 을 받지 않아 아주 큰 값으로 넘긴다)"), A("config", default_value=os.path.join(C, "mission_int4.yaml")), OpaqueFunction(function=setup)])
