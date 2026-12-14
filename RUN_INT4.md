@@ -45,7 +45,7 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 | `--slam shadow` | slam_toolbox 를 옆에서 돌려 비교만 한다 (기본 `off`). 지도 `/slam/map`, TF `/slam/tf`. 탐색에는 영향이 없고 RTF 가 약 0.05 낮아진다 |
 | `--sim "--lidar1 ray ..."` | robot1 의 원래 라이다를 광선 라이다로 바꾼다 (시험용, 기본은 `rtx`) |
 | `--max-vx 1.0` | robot1 탐색 속도 한도 [m/s] |
-| `--time-limit 600.0` | 임무 제한 시간 [s] (원본 180) |
+| `--time-limit 0` | 임무 제한 시간 [s]. 0 = 제한 없음 (기본) |
 | `--sim "--lidar2 rtx"` | robot2 도 RTX 라이다 (RTF 가 0.76 으로 내려간다) |
 | `--sim "--view robot1\|robot2\|both\|fix:..."` | 녹화 카메라 |
 | `INT4_BOUNDS=-11.5,9.0,-2.2,9.5` | 탐색 범위 x최소,x최대,y최소,y최대 |
