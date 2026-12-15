@@ -98,7 +98,7 @@ global_costmap:
       plugins: ["static_layer", "obstacle_layer", {cam_layer}"inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
-        map_topic: /map
+        map_topic: {map_topic}
         map_subscribe_transient_local: true
       obstacle_layer: &obstacle
         plugin: "nav2_costmap_2d::ObstacleLayer"

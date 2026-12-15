@@ -30,7 +30,7 @@ ROS 2 (Isaac 내부 Jazzy rclpy, 노드 하나 /go2_multi_bridge). <ns> = scout,
   (흔들린 다리) 에 맞으면 그 너머로 다시 쏜다. 다른 로봇은 장애물. 로봇마다 다른 프레임에 쏴서 부하를 나눈다.
   base_link → lidar_link 정적 TF 높이 = lidar_height - 0.32 (서 있을 때 몸통 높이 평균).
 
-실행 (환경 변수는 run_multi_bridge.sh 가 설정, ROS_DOMAIN_ID 기본 102):
+실행 (환경 변수는 run_multi_bridge.sh 가 설정, ROS_DOMAIN_ID 는 환경변수 그대로):
   isaacpjt/scripts/run_multi_bridge.sh --no-fire --headless
   isaacpjt/scripts/run_multi_bridge.sh --spawns "-6.0,10.0,3.1416;-4.8,4.0,3.1416" --follow-cams
   isaacpjt/scripts/run_multi_bridge.sh --robots 1        # 같은 계측으로 scout 한 대 기준선
@@ -108,6 +108,14 @@ def parse_args():
     ap.add_argument("--front-cam-res", default="640x480", help="앞쪽 카메라 해상도 (기본 640x480, 가로 화각 90도)")
     ap.add_argument("--front-cam-band", type=float, nargs=2, default=(0.10, 0.50), metavar=("MIN", "MAX"),
                     help="앞쪽 카메라가 장애물로 보는 높이 [바닥 위 m] (기본 0.10 0.50, 로봇 등 높이 약 0.45)")
+    ap.add_argument("--person-cam", action="store_true",
+                    help="로봇마다 사람 탐지용 앞 카메라 (컬러, person_cam.py) → /<ns>/camera/image_raw + camera_info. 기본 끔")
+    ap.add_argument("--person-cam-rate", type=float, default=5.0, help="탐지용 카메라 주기 [Hz] (기본 5, 최대 6.2)")
+    ap.add_argument("--person-cam-robots", default="", help="탐지용 카메라를 달 로봇 (쉼표). 비우면 모두")
+    ap.add_argument("--person-cam-res", default="640x480", help="탐지용 카메라 해상도 (기본 640x480, 가로 화각 90도)")
+    ap.add_argument("--victims", default="", help="생존자 배치 설정 (예 isaacpjt/config/victims.yaml). 비우면 놓지 않음")
+    ap.add_argument("--victims-truth", default="~/ares_logs/victims_truth.yaml",
+                    help="--victims 로 놓은 정답 위치 (map 좌표) 를 저장할 파일")
     ap.add_argument("--only-follow-cams", action="store_true",
                     help="--follow-cams 와 함께: 큰 화면을 첫 로봇 추적 창으로 쓰고 나머지 로봇 창을 옆에 붙인다 (화면 수 = 로봇 수)")
     ap.add_argument("--lidar-dump", default="",
@@ -272,6 +280,8 @@ from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics  # noqa: E402
 
 import front_cam  # noqa: E402
+import person_cam  # noqa: E402
+import victims  # noqa: E402
 import friction_utils  # noqa: E402  (pxr 가 필요해서 SimulationApp 뒤)
 import physx_match  # noqa: E402
 
@@ -639,8 +649,8 @@ class MultiRosIO:
                 statics.append(st)
             if LIDAR_LAYERS and u.lidar:
                 self.multi_pubs[u.idx] = self.node.create_publisher(LaserScan, f"/{u.ns}/scan_obstacles", 10)
-            if ARGS.front_cam:
-                for parent, child, xyz, q in front_cam.static_transforms(u.ns, u.base_frame):
+            for cam in [m for m, on in ((front_cam, ARGS.front_cam), (person_cam, ARGS.person_cam)) if on]:
+                for parent, child, xyz, q in cam.static_transforms(u.ns, u.base_frame):
                     st = TransformStamped()
                     st.header.frame_id, st.child_frame_id = parent, child
                     tr, ro = st.transform.translation, st.transform.rotation
@@ -1078,6 +1088,12 @@ def main():
 
     if ARGS.ground_plane:
         use_ground_plane(stage)
+
+    if ARGS.victims:
+        from isaacsim.storage.native import get_assets_root_path
+        vcfg = victims.load(ARGS.victims)
+        url = victims.spawn(stage, vcfg, get_assets_root_path() or "", ARGS.floor_z)
+        print(f"[Multi] 생존자 {len(vcfg['victims'])}명 ({url}), 정답 → {victims.save_truth(vcfg, ARGS.victims_truth)}", flush=True)
 
     rendering_dt = 1.0 / 50.0
     physics_dt = 1.0 / 200.0
@@ -1557,6 +1573,14 @@ def main():
                                                  ARGS.floor_z, *ARGS.front_cam_band, range_max=5.0))
         print(f"[Multi] 앞쪽 카메라 {[u.ns for u in units]} {ARGS.front_cam_res} {1 / rendering_dt / every:.1f} Hz, 장애물 높이 "
               f"{ARGS.front_cam_band[0]:.2f}~{ARGS.front_cam_band[1]:.2f} m → /<ns>/front_camera/(image, depth, camera_info, scan)", flush=True)
+    if ARGS.person_cam and not ARGS.no_ros:
+        every = max(front_cam.READ_AFTER + 2, round(1.0 / rendering_dt / ARGS.person_cam_rate))
+        want = [r.strip() for r in ARGS.person_cam_robots.split(",") if r.strip()]
+        eyes = [u for u in units if not want or u.ns in want]
+        front_cams += [person_cam.PersonCam(stage, ros.node, u, parse_res(ARGS.person_cam_res), every, k * every // max(1, len(eyes)))
+                       for k, u in enumerate(eyes)]
+        print(f"[Multi] 탐지용 앞 카메라 {[u.ns for u in eyes]} {ARGS.person_cam_res} {1 / rendering_dt / every:.1f} Hz, "
+              f"base 기준 {person_cam.MOUNT} → /<ns>/camera/image_raw, camera_info", flush=True)
     render_frame = 0
     rt_base, rt_frames = time.monotonic(), 0
     cam_eye, cam_target = cam_eye0.copy(), cam_tgt0.copy()
