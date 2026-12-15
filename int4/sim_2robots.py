@@ -4,7 +4,7 @@
 발행  /clock  /robotN/odom (map 좌표)  /robotN/scan  /robot1/camera/{image_raw,depth/image_raw,camera_info}
 TF    robotN/odom → robotN/base → robotN/lidar, robot1/FrontCamera   (map → robot1/odom 은 매퍼, map → robot2/odom 은 nav launch)
 구독  /robotN/cmd_vel (0.5 s 동안 안 오면 정지)
-로봇마다 mixed_74k 정책 하나씩 (안에 기록이 있어 공유하지 않는다). torch 스레드 2개.
+로봇마다 걷기 정책 (--gait, 기본 rough_fast) 하나씩 (안에 기록이 있어 공유하지 않는다). torch 스레드 2개.
 """
 import argparse, csv, math, os, sys, time
 from pathlib import Path
@@ -20,6 +20,7 @@ ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 
 ap.add_argument("--lidar1", choices=("rtx", "ray"), default="ray", help="robot1 라이다: rtx (test1 원래 값) 또는 ray (기본, 광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
 ap.add_argument("--state-topics", action="store_true", help="odom 오차 시험용: /robot1/joint_states, /robot1/imu (200 Hz), /robot1/ground_truth (50 Hz) 도 낸다 (기본 끔)"); ap.add_argument("--cam-fov", type=float, default=0.0, help="robot1 앞 카메라 가로 시야각 [도]. 0 = 원래 값 (87도)"); ap.add_argument("--head-every", type=int, default=12, help="머리 카메라: 화면 몇 장에 한 번 찍나 (50장 = 시뮬 1초)"); ap.add_argument("--head-renders", type=int, default=3, help="한 번 찍을 때 그리는 장수"); ap.add_argument("--head-res", default="320x240"); ap.add_argument("--head-cam", action="store_true", help="robot1 머리 위의 돌아가는 카메라 (RGB 320x240, 초당 4장, 기본 끔). 좌우로 훑다가 /robot1/head/look 이 오면 그쪽을 본다"); ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
+ap.add_argument("--gait", default="rough_fast", choices=["rough_fast", "mixed_74k"], help="걷기 정책. rough_fast: origin/qownsdud_home_1 의 poc/policies/policy_rough_fast.pt, mixed_74k: test1 원본 정책")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
 ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선 라이다 /robot1/scan_ray (720줄, 10 Hz). 화면 갱신이 밀려도 빠지는 구간이 없다")
 A = ap.parse_args()
@@ -40,7 +41,28 @@ from isaacsim.core.utils.types import ArticulationAction      # noqa: E402
 from isaacsim.core.utils.viewports import set_camera_view     # noqa: E402
 
 app = T1.simulation_app; REC = viewport_recorder.attach(app); torch.set_num_threads(2)
-KP, KD, CMD_SCALE = 25.0, 0.5, np.array([0.5, 1, 1], np.float32)      # 원본 main() 의 mixed_74k 값
+KP, KD, CMD_SCALE = 25.0, 0.5, np.array([0.5, 1, 1], np.float32)      # 원본 main() 의 mixed_74k 값 (rough_fast 도 힘 · 감쇠는 같다)
+# rough_fast (Isaac Lab 순서: 엉덩이 4, 허벅지 4, 종아리 4). 입력 235 = 몸 속도 3, 회전 3, 중력 3, 명령 3, 관절 12, 관절 속도 12, 지난 동작 12, 발밑 높이 17 x 11
+ROUGH = A.gait == "rough_fast"; ROUGH_PT = T1.ISAACPJT_DIR / "policies/go2/rough_fast/policy_rough_fast.pt"
+JOINTS = [f"{leg}_{j}_joint" for j in ("hip", "thigh", "calf") for leg in ("FL", "FR", "RL", "RR")] if ROUGH else list(T1.MODEL_JOINT_NAMES)
+REST = T1.MOE_DEFAULT_POS[[list(T1.MODEL_JOINT_NAMES).index(n) for n in JOINTS]]
+GRID = np.array([(x, y) for y in np.arange(-5, 6) / 10 for x in np.arange(-8, 9) / 10])
+
+
+def train_physics(stage, scene, paths):
+    """rough_fast 를 학습할 때의 물리 값으로 (팀원 friction_utils · physx_match 의 foot_only, ext_forces, damping, depenetration, solver 와 같은 값). 로봇에만 쓴다"""
+    from pxr import PhysxSchema, Usd, UsdShade
+    PhysxSchema.PhysxSceneAPI.Apply(stage.GetPrimAtPath(scene)).CreateEnableExternalForcesEveryIterationAttr(True)
+    m = UsdShade.Material.Define(stage, "/World/PhysicsMaterials/go2_foot"); f = UsdPhysics.MaterialAPI.Apply(m.GetPrim()); f.CreateStaticFrictionAttr(0.85); f.CreateDynamicFrictionAttr(0.65); f.CreateRestitutionAttr(0.0)
+    PhysxSchema.PhysxMaterialAPI.Apply(m.GetPrim()).CreateFrictionCombineModeAttr("max"); feet = links = 0
+    for path in paths:
+        for p in list(Usd.PrimRange(stage.GetPrimAtPath(path), Usd.TraverseInstanceProxies())):
+            if p.IsInstance() and "foot" in str(p.GetPath()).lower(): p.SetInstanceable(False)      # 이 실행에서만 푼다 (파일은 그대로)
+        for p in Usd.PrimRange(stage.GetPrimAtPath(path)):
+            if p.HasAPI(UsdPhysics.RigidBodyAPI): b = PhysxSchema.PhysxRigidBodyAPI.Apply(p); b.CreateLinearDampingAttr(0.0); b.CreateAngularDampingAttr(0.0); b.CreateMaxDepenetrationVelocityAttr(1.0); links += 1
+            if p.HasAPI(UsdPhysics.ArticulationRootAPI): b = PhysxSchema.PhysxArticulationAPI.Apply(p); b.CreateSolverPositionIterationCountAttr(4); b.CreateSolverVelocityIterationCountAttr(0)
+            if p.HasAPI(UsdPhysics.CollisionAPI) and "foot" in str(p.GetPath()).lower(): UsdShade.MaterialBindingAPI.Apply(p).Bind(m, UsdShade.Tokens.strongerThanDescendants, "physics"); feet += 1
+    print(f"[GAIT] 학습 때 물리 값: 발 {feet}, 링크 {links}", flush=True)
 
 
 class Robot:
@@ -61,15 +83,30 @@ class Robot:
     def quat(yaw): return np.array([math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)], np.float32)
 
     def ready(self):
-        n = list(self.art.dof_names); self.s2m = np.array([n.index(j) for j in T1.MODEL_JOINT_NAMES]); self.m2s = np.array([T1.MODEL_JOINT_NAMES.index(j) for j in n])
-        self.q0 = T1.MOE_DEFAULT_POS[self.m2s]; self.lim = T1.MOE_EFFORT_LIMITS[self.m2s]
+        n = list(self.art.dof_names); self.s2m = np.array([n.index(j) for j in JOINTS]); self.m2s = np.array([JOINTS.index(j) for j in n])
+        self.q0 = REST[self.m2s]; self.lim = np.array([45.43 if "calf" in j else 23.7 for j in n], np.float32)
+        from omni.physx import get_physx_scene_query_interface
+        self.sq = get_physx_scene_query_interface()
+
+    def ground(self, pos, yaw):
+        """발밑 높이 187점: 몸 높이 - 바닥 높이 - 0.5. 몸 바로 위에서 아래로 쏘고 제 몸에 맞은 것은 건너뛴다 (팀원 raycast_height_scan 과 같은 계산)"""
+        c, s = math.cos(yaw), math.sin(yaw); X = pos[0] + c * GRID[:, 0] - s * GRID[:, 1]; Y = pos[1] + s * GRID[:, 0] + c * GRID[:, 1]; z = float(pos[2]); out = np.zeros(len(GRID), np.float32); me = self.path + "/"
+        for i, (x, y) in enumerate(zip(X.tolist(), Y.tolist())):
+            top = z + 0.22; g = 0.0
+            for _ in range(4):
+                h = self.sq.raycast_closest((x, y, top), (0.0, 0.0, -1.0), 2.5)
+                if not h["hit"]: break
+                if str(h["collision"]).startswith(me): top = float(h["position"][2]) - 0.02; continue
+                g = float(h["position"][2]); break
+            out[i] = z - g - 0.5
+        return np.clip(out, -1, 1)
 
     def put(self, x, y, yaw):
         c = self.art.get_articulation_controller(); c.set_gains(kps=np.zeros(12, np.float32), kds=np.zeros(12, np.float32)); c.set_max_efforts(self.lim)
-        self.policy = torch.jit.load(str(T1.MIXED_74K_POLICY_PATH), map_location="cpu").eval()
+        self.policy = torch.jit.load(str(ROUGH_PT if ROUGH else T1.MIXED_74K_POLICY_PATH), map_location="cpu").eval()
         self.art.set_world_pose(position=np.array([x, y, 0.42]), orientation=self.quat(yaw)); z = np.zeros(3, np.float32)
         self.art.set_linear_velocity(z); self.art.set_angular_velocity(z); self.art.set_joint_positions(self.q0); self.art.set_joint_velocities(np.zeros(12, np.float32))
-        self.act = np.zeros(12, np.float32); self.target = self.q0.copy(); self.step = 0
+        self.act = np.zeros(12, np.float32); self.target = self.q0.copy(); self.step = 0; self.mix = 0.0
 
     def fell(self, pos, yaw):
         t = sim_t(); self.falls += 1; again = t - self.last_fall < 6.0; self.last_fall = t
@@ -86,12 +123,15 @@ class Robot:
             if g[2] > -0.25 or pos[2] < 0.08: return self.fell(pos, self.yaw)
             # 원본은 명령이 0 이 되는 즉시 정책을 끄고 서 있는 자세로 고정한다 → 걷던 중이면 앞으로 넘어진다. 몸이 멈출 때까지는 정책이 걷게 둔다
             still = np.all(np.abs(self.cmd) < 0.04); v = float(np.linalg.norm(self.art.get_linear_velocity()[:2])); self.calm = self.calm + 1 if still and v < 0.15 else (0 if not still or v > 0.3 else self.calm)
-            if still and self.calm >= 15: self.act[:] = 0; self.target = self.q0.copy()
+            # rough_fast 는 출발할 때만 0.12초 동안 부드럽게 힘을 넣는다. 멈출 때 천천히 빼면 오히려 더 기울었다 (평균 13도, 바로 세우면 7도. 시험 40번씩)
+            if ROUGH: self.mix = 0.0 if still and self.calm >= 15 else min(1.0, self.mix + 0.02 / 0.12) if not still or self.mix > 0.0 or v > 0.3 else 0.0
+            if (self.mix <= 0.0) if ROUGH else (still and self.calm >= 15): self.act[:] = 0; self.target = self.q0.copy()
             else:
-                w = (quat_to_rot_matrix(quat).T @ self.art.get_angular_velocity()).astype(np.float32)
-                o = np.concatenate([w * 0.25, g, self.cmd * CMD_SCALE, q[self.s2m] - T1.MOE_DEFAULT_POS, qd[self.s2m] * 0.05, self.act]).astype(np.float32)
-                with torch.no_grad(): self.act = np.clip(self.policy(torch.from_numpy(o)[None])[0].numpy(), -10, 10).astype(np.float32)
-                self.target = (T1.MOE_DEFAULT_POS + self.act * 0.25)[self.m2s]
+                R = quat_to_rot_matrix(quat); w = (R.T @ self.art.get_angular_velocity()).astype(np.float32)
+                if ROUGH: o = np.concatenate([R.T @ self.art.get_linear_velocity(), w, g, self.cmd, q[self.s2m] - REST, qd[self.s2m], self.act, self.ground(pos, math.atan2(R[1, 0], R[0, 0]))]).astype(np.float32)
+                else: o = np.concatenate([w * 0.25, g, self.cmd * CMD_SCALE, q[self.s2m] - REST, qd[self.s2m] * 0.05, self.act]).astype(np.float32)
+                with torch.no_grad(): self.act = np.clip(self.policy(torch.from_numpy(o)[None])[0].numpy(), -10, 10).astype(np.float32) * (self.mix if ROUGH else 1.0)
+                self.target = (REST + self.act * 0.25)[self.m2s]
         eff = np.clip(KP * (self.target - q) - KD * qd, -self.lim, self.lim); self.art.apply_action(ArticulationAction(joint_efforts=eff)); self.step += 1
         if self.rec is not None: self.rec.append((q, qd, eff, *self.art.get_world_pose(), self.art.get_linear_velocity(), self.art.get_angular_velocity()))
 
@@ -356,6 +396,7 @@ def main():
     world = World(stage_units_in_meters=1.0, physics_dt=1 / 200, rendering_dt=1 / 50)
     robots = [Robot(i + 1, tuple(map(float, s.split(",")))) for i, s in enumerate(A.spawns.split(";"))]
     for r in robots: r.build(stage, world, root + "/Isaac/Robots/Unitree/Go2/go2.usd")
+    if ROUGH: train_physics(stage, world.get_physics_context().prim_path, [r.path for r in robots])
     r1, r2 = robots; a = math.radians(18) / 2                      # 카메라 · 전조등 값은 원본 main() 그대로
     cam = world.scene.add(T1.Camera(prim_path=r1.path + "/base/FrontCamera", name="cam1", frequency=15, resolution=(320, 240), translation=np.array([0.32, 0, 0.06]),
                                     orientation=np.array([math.cos(a), 0, math.sin(a), 0], np.float32), annotator_device="cpu"))
@@ -378,7 +419,7 @@ def main():
     tr = csv.writer(open(A.trace, "w", newline="", buffering=1)) if A.trace else None
     if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
     sweeps = {**({"robot2": Sweep(sq, r2, 360)} if A.lidar2 == "ray" else {}), **({"robot1": Sweep(sq, r1, 720, z=0.47, rmax=30.0 if A.lidar1 == "ray" else 12.0)} if A.slam_scan or A.lidar1 == "ray" else {})}; ray_ms = 0.0
-    print("[READY] 로봇 2대 준비", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
+    print(f"[GAIT] 걷기 정책 {A.gait}", flush=True); print("[READY] 로봇 2대 준비", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
     while app.is_running():
         world.step(render=True); k += 1
         if k % 10 == 0: guard.check()

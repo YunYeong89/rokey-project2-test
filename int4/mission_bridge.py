@@ -44,7 +44,7 @@ class Bridge(Node):
         self.cmd = self.create_publisher(Twist, "/robot1/cmd_vel", 1); self.en = self.create_publisher(Bool, "/robot1/explore_enable", LATCH); self.cand = self.create_publisher(VictimCandidate, "/victim/candidate", 10)
         self.mapp = self.create_publisher(OccupancyGrid, "/map_web", LATCH); self.uip = self.create_publisher(OccupancyGrid, "/map_ui", LATCH); self.ui = None; self.planp = self.create_publisher(Path, "/robot1/plan", 2); self.nav = ActionClient(self, NavigateToPose, "/robot1/nav2_navigate", callback_group=cb)
         sub = lambda t, n, f, q=10: self.create_subscription(t, n, f, q, callback_group=cb)  # noqa: E731
-        sub(Twist, "/robot1/cmd_vel_explore", lambda m: self.mode == "explore" and not self.esc and not self.turn and self.cmd.publish(m)); self.looks = 0; sub(Float32MultiArray, "/robot1/look_side", self.on_side); sub(Twist, "/robot1/cmd_vel_nav", lambda m: self.mode == "nav" and not self.esc and self.cmd.publish(m))
+        sub(Twist, "/robot1/cmd_vel_explore", lambda m: self.mode == "explore" and not self.esc and not self.turn and self.cmd.publish(m)); self.looks = 0; sub(Float32MultiArray, "/robot1/look_side", self.on_side); sub(Float32MultiArray, "/robot1/look_person", self.on_check); sub(Twist, "/robot1/cmd_vel_nav", lambda m: self.mode == "nav" and not self.esc and self.cmd.publish(m))
         sub(Odometry, "/robot1/odom", self.on_odom1, Q); sub(Bool, "/planner/explore_done", lambda m: setattr(self, "explored", m.data), LATCH)
         sub(Odometry, "/robot2/odom", lambda m: self.trail2.append((time.time(), m.pose.pose.position.x, m.pose.pose.position.y)), Q)
         self.yaw2 = 0.0; self.cmd2 = self.create_publisher(Twist, "/robot2/cmd_vel", 1); sub(Odometry, "/robot2/odom", lambda m: setattr(self, "yaw2", 2 * math.atan2(m.pose.pose.orientation.z, m.pose.pose.orientation.w)), Q)
@@ -71,13 +71,17 @@ class Bridge(Node):
     def on_side(self, m):
         if self.mode == "explore" and not self.esc and not self.turn: t = self.get_clock().now().nanoseconds / 1e9; self.turn = [list(m.data), t + 3.0 * len(m.data) + 0.5, None]; self.looks += 1
 
+    def on_check(self, m):
+        """INT4_CHECK_NOW=1: 사람 같은 것 쪽을 보고 1.5초 머문다 (모두 합쳐 최대 3초)"""
+        if self.mode == "explore" and not self.esc and not self.turn: t = self.get_clock().now().nanoseconds / 1e9; self.turn = [list(m.data), t + 3.0, None, 1.5]
+
     def look_side(self):
         """--side turn: 그 자리에 서서 옆을 차례로 본다 (방향마다 0.5초 머무름). 끝나면 탐색을 이어 간다"""
-        t = self.get_clock().now().nanoseconds / 1e9; Y, end, hold = self.turn
+        t = self.get_clock().now().nanoseconds / 1e9; Y, end, hold = self.turn[:3]
         if self.mode != "explore" or t > end or not Y: self.turn = None; self.still = None; return
         e = math.atan2(math.sin(Y[0] - self.yaw), math.cos(Y[0] - self.yaw)); v = Twist()
         if hold or abs(e) < 0.15:
-            self.turn[2] = hold or t + 0.5
+            self.turn[2] = hold or t + (self.turn[3] if len(self.turn) > 3 else 0.5)
             if t > self.turn[2]: Y.pop(0); self.turn[2] = None
         else: v.angular.z = max(-1.2, min(1.2, 2.5 * e))
         self.cmd.publish(v)

@@ -13,7 +13,7 @@ import cv2
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "isaacpjt" / "scripts"))
-kind = sys.argv.pop(1); ONE = "--one-side" in sys.argv; ONE and sys.argv.remove("--one-side"); LOOK = "--look-side" in sys.argv; LOOK and sys.argv.remove("--look-side"); HALF = 40.0
+kind = sys.argv.pop(1); ONE = "--one-side" in sys.argv; ONE and sys.argv.remove("--one-side"); LOOK = "--look-side" in sys.argv; LOOK and sys.argv.remove("--look-side"); HALF = 40.0; ARC = "--arc-turn" in sys.argv; ARC and sys.argv.remove("--arc-turn")
 if "--cam-half" in sys.argv: _k = sys.argv.index("--cam-half"); HALF = float(sys.argv[_k + 1]); del sys.argv[_k:_k + 2]          # 앞 카메라가 본 곳을 칠할 때 쓰는 반쪽 시야각
 SLAM_ON = "--slam-on" in sys.argv; SLAM_ON and sys.argv.remove("--slam-on"); OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))); OUT.mkdir(parents=True, exist_ok=True)
 from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
@@ -145,11 +145,33 @@ elif kind == "planner":
             super().__init__(*a, **k); self._gate(); self.side = None; self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.big = 0.0; self.shut_t = None; self.cleaned = None; self.ppl = []; self.again_seen = {}; self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
             self.sidep = self.create_publisher(Float32MultiArray, "/robot1/look_side", 2)
             if LOOK: self.create_timer(0.2, self._side, callback_group=self._plan_cb_group)
+            self.lookp = self.create_publisher(Float32MultiArray, "/robot1/look_person", 2); self.first = {}; self.ck = None
+            if os.environ.get("INT4_CHECK_NOW") == "1": self.create_timer(0.2, self._check_now, callback_group=self._plan_cb_group)
 
         def on_gate(self, on):
             if on:          # 다시 시작: 지금 자리에서 새로 고른다 (쉬는 동안 시간 초과로 목표가 버려지지 않게)
                 with self._lock: self._pending_request = None
                 self._target = None; self._dead_end_check_until_sim = 0.0
+
+        def _check_now(self):
+            """INT4_CHECK_NOW=1: 사람 같은 것이 0.8초가 지나도 1 ~ 3번만 보였으면 그 자리에 서서 그쪽을 본다 (한 사람에 한 번, 최대 3초. 멈추고 도는 것은 mission_bridge). 본 것은 '다시 보러' 두 번 중 한 번으로 친다"""
+            m, p = self._map_msg, self._get_robot_pose()
+            if not self.enabled or m is None or p is None: self.ck = None; return
+            np = M.np; x, y, a = p; now = self._now_sec(); wrap = lambda v: M.math.atan2(M.math.sin(v), M.math.cos(v))  # noqa: E731
+            if self.ck:
+                i_, t0, k, b_ = self.ck
+                if abs(wrap(k - a)) < 0.3: self.again_seen.setdefault(i_, []).append(b_); self.ck = None
+                elif now - t0 > 3.0: self.ck = None
+                return
+            b, c = self._x_bounds, self._y_bounds; i = m.info; g = np.asarray(m.data, np.int8).reshape(i.height, i.width)
+            for q in self.ppl:
+                n, X, Y = q["id"], q["map_x"], q["map_y"]; t0 = self.first.setdefault(n, now); d = M.math.hypot(X - x, Y - y); k = M.math.atan2(Y - y, X - x)
+                if t0 < 0 or q["hits"] >= 4 or now - t0 < 0.8 or not 0.8 < d < 5.0 or abs(wrap(k - a)) > 2.2 or not (b[0] - 0.4 < X < b[1] + 0.8 and c[0] - 0.3 < Y < c[1] + 0.8): continue
+                if any(o["hits"] >= 4 and M.math.hypot(o["map_x"] - X, o["map_y"] - Y) < 1.0 for o in self.ppl): continue          # 이미 찾은 사람
+                r = np.arange(0.3, max(0.35, d - 0.5), 0.05); u, v = ((x + r * np.cos(k) - i.origin.position.x) / i.resolution).astype(int).clip(0, i.width - 1), ((y + r * np.sin(k) - i.origin.position.y) / i.resolution).astype(int).clip(0, i.height - 1)
+                if (g[v, u] >= 90).any(): continue          # 벽에 가림: 나중에 다시 보러 간다
+                self.first[n] = -1.0; self.ck = (n, now, k, M.math.atan2(y - Y, x - X)); f = Float32MultiArray(); f.data = [float(k)]; self.lookp.publish(f)
+                self.get_logger().info(f"[CHECK] 사람 같은 것 {n} ({X:.1f}, {Y:.1f}) 을 {q['hits']}번만 봄 → 그 자리에서 확인 ({d:.1f} m, {np.degrees(wrap(k - a)):+.0f}도)"); return
 
         def _side(self):
             """--side turn: 3 m 안에서 벽에 안 가리고 보이는데 앞 카메라가 아직 못 본 바닥이 옆 (45 ~ 135도) 에 넓게 있으면 (문, 갈림길, 가구 사이) 그 방향을 낸다 → mission_bridge 가 멈춰서 몸을 돌린다"""
@@ -324,6 +346,17 @@ elif kind == "controller":
             if not self.enabled:
                 self._progress_anchor = None; self._recover_until_sim = 0.0; self._smooth_vx = self._smooth_vy = self._smooth_wz = 0.0; return
             super()._control_tick()
+
+        def _publish_cmd(self, vx, wz, vy=0.0):
+            """--arc-turn: 거의 제자리에서 크게 돌 때 걸으면서 돈다 (앞이 비면 앞으로, 앞이 막히고 뒤가 비면 뒤로, 둘 다 막히면 원래대로 제자리). 값은 팀원 poc_visual_hospital_fire.py 의 ARC_TURN / KTURN_REV"""
+            if ARC and abs(wz) > 0.5 and -0.05 < vx < 0.38:
+                np = M.np
+                with self._lock: P = np.vstack((self._lidar_obs_xy, self._depth_obs_xy))
+                f = P[(P[:, 0] > 0.12) & (np.abs(P[:, 1]) < 0.30), 0]; b = -P[(P[:, 0] < -0.12) & (np.abs(P[:, 1]) < 0.28), 0]; f = float(f.min()) if len(f) else 9.0; b = float(b.min()) if len(b) else 9.0
+                back = getattr(self, "_back", False); back = f < (0.95 if back else 0.75) and b > (0.60 if back else 0.75); self._back = back          # 앞뒤로 왔다 갔다 하지 않게 여유를 둔다
+                if back: vx, vy = -0.32, 0.0
+                elif f >= 0.75: vx = 0.38
+            super()._publish_cmd(vx, wz, vy)
     M.Go2LocalController = Controller
 else: raise SystemExit(__doc__)
 if hasattr(M, "PROJECT_ROOT"): M.PROJECT_ROOT = OUT
